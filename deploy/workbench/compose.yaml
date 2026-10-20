@@ -1,0 +1,79 @@
+name: xhs-workbench
+x-app: &app
+  platform: linux/amd64
+  image: ${XHS_IMAGE:?Set the fixed release image in release.env}
+  init: true
+  env_file: workbench.env
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=256m
+  depends_on:
+    db:
+      condition: service_healthy
+  stop_grace_period: 45s
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+services:
+  db:
+    platform: linux/amd64
+    image: postgres:16-bookworm
+    env_file: db.env
+    restart: unless-stopped
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-workbench.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d xhs_workbench']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  api:
+    <<: *app
+    ports:
+      - '127.0.0.1:18320:18000'
+    volumes:
+      - ./data:/app/data:ro
+      - ./data/imports:/app/data/imports
+      - ./data/evidence/imported:/app/data/evidence/imported
+      - ./data/monitored-images/imported:/app/data/monitored-images/imported
+    healthcheck:
+      test: [CMD, .venv/bin/python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:18000/health", timeout=3)']
+      interval: 20s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *app
+    mem_limit: ${XHS_WORKER_MEMORY:-2g}
+    cpus: ${XHS_WORKER_CPUS:-2}
+    # Headed Chromium needs a virtual display; xvfb-run allocates one per container.
+    command: [xvfb-run, -a, -s, '-screen 0 1280x800x24', .venv/bin/python, -m, xhs_platform.monitoring.worker]
+    shm_size: 512mb
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: [CMD, .venv/bin/python, /app/heartbeat.py, /app/data/monitor/worker-heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 90s
+  scheduler:
+    <<: *app
+    command: [.venv/bin/python, -m, xhs_platform.monitoring.scheduler]
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: [CMD, .venv/bin/python, /app/heartbeat.py, /app/data/monitor/scheduler.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  postgres-data:

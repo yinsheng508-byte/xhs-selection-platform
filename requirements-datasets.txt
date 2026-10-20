@@ -1,0 +1,2 @@
+# Optional XLSX source; install inside the candidate worktree, no shared lock changes.
+openpyxl==3.1.5

@@ -1,0 +1,21 @@
+<script setup lang="ts">
+import type {MonitorItem} from '../api/types'
+import {formatValue,formatQuantity,formatGrowth,formatTime,formatRatio,formatEstimatedRevenue,growthDateLabel,salesPeriodLabel} from '../api/format'
+import {safeLink,reasonLabel,failureLabel} from '../api/monitor'
+import WorkbenchIcon from './WorkbenchIcon.vue'
+import GoodsCover from './GoodsCover.vue'
+import StatusBadge from './StatusBadge.vue'
+defineProps<{kind:'goods'|'shops';rows:MonitorItem[];favoriteBusy?:Set<string>;showSevenDay?:boolean}>()
+defineEmits<{detail:[row:MonitorItem];preview:[row:MonitorItem];favorite:[row:MonitorItem]}>()
+</script>
+<template><div class="mobile-monitor-list"><article v-for="row in rows" :key="row.platform_id" class="mobile-monitor-row">
+ <div class="object-cell"><GoodsCover v-if="kind==='goods'" :url="row.cover_url" :name="row.name" @preview="$emit('preview',row)" /><div class="object-copy"><button class="object-title" @click="$emit('detail',row)">{{row.name||((kind==='goods'?'商品 ':'店铺 ')+row.platform_id.slice(-8))}}</button><div class="object-links"><button class="favorite-button" :class="{selected:row.is_favorite}" :aria-pressed="row.is_favorite" :disabled="favoriteBusy?.has(row.platform_id)" :aria-label="(row.is_favorite?'取消收藏':'收藏')+(row.name||row.platform_id)" @click="$emit('favorite',row)"><WorkbenchIcon name="star" />{{row.is_favorite?'已收藏':'收藏'}}</button><button class="text-button" @click="$emit('detail',row)">查看趋势</button><a v-if="safeLink(row.url)" :href="safeLink(row.url)" target="_blank" rel="noopener noreferrer" class="subtle-link">原页 ↗</a></div></div></div>
+ <div v-if="kind==='goods'" class="mobile-category"><span class="muted">分类</span><span class="category-label">{{row.category_name||'未分类'}}</span></div>
+ <dl class="mobile-metrics"><div v-if="showSevenDay"><dt>近7天销量</dt><dd class="growth-number">{{formatQuantity(row.seven_day_sales,row.seven_day_precision)}}</dd></div><div><dt>{{kind==='goods'?'商品销量':'店铺总销量'}}</dt><dd>{{formatQuantity(row.current_sales,row.sales_precision)}}</dd></div><div v-if="kind==='goods'"><dt>商品日增</dt><dd :class="row.estimated_24h_growth===null?'metric-missing':'growth-number'">{{formatGrowth(row.estimated_24h_growth,row.input_precision)}}</dd></div><div v-if="kind==='goods'"><dt>销售额日增（预估）</dt><dd :class="formatEstimatedRevenue(row.estimated_24h_growth,row.current_price,row.input_precision)==='—'?'metric-missing':'growth-number'">{{formatEstimatedRevenue(row.estimated_24h_growth,row.current_price,row.input_precision)}}</dd></div><div><dt>店铺粉丝</dt><dd>{{formatValue(row.current_fans)}}</dd></div><div v-if="kind==='shops'"><dt>店铺日增</dt><dd :class="row.estimated_24h_growth===null?'metric-missing':'growth-number'">{{formatGrowth(row.estimated_24h_growth,row.input_precision)}}</dd></div><template v-if="kind==='goods'"><div><dt>价格</dt><dd>{{row.current_price==null?'—':'¥ '+formatValue(row.current_price)}}</dd></div><div><dt>店铺总销量</dt><dd>{{formatQuantity(row.shop_sales,row.shop_sales_precision)}}</dd></div><div><dt>店铺日增</dt><dd :class="row.shop_growth===null?'metric-missing':'growth-number'">{{formatGrowth(row.shop_growth,row.shop_growth_precision)}}</dd></div></template><div class="mobile-ratio"><dt>{{kind==='goods'?'商品粉销比':'店铺粉销比'}}</dt><dd :title="kind==='goods'?'商品销量 ÷ 店铺粉丝数':'店铺总销量 ÷ 店铺粉丝数'">{{formatRatio(row.sales_fans_ratio)}}</dd></div></dl>
+ <p v-if="showSevenDay" class="muted mobile-growth-note">{{salesPeriodLabel(row)}}</p>
+ <p v-if="row.growth_is_fallback" class="muted mobile-growth-note">{{growthDateLabel(row)}} · 今天采样间隔不足6小时</p>
+ <p v-if="row.estimated_24h_growth===null" class="muted mobile-growth-note">{{row.ineligible_reason==='BASELINE_ONLY'?'日增待积累':reasonLabel(row.ineligible_reason)}}</p>
+ <p v-if="kind==='goods'&&row.seller_id" class="mobile-shop"><RouterLink :to="{path:'/shops',query:{detail:row.seller_id}}">{{row.shop_name||'查看所属店铺'}} →</RouterLink></p>
+ <p v-if="row.last_failure_code" class="failure-text">{{failureLabel(row.last_failure_code,row.last_failure_message)}}</p>
+ <div class="mobile-row-footer"><div><StatusBadge :code="row.monitor_status" kind="monitor" /><small>{{row.last_success_at?'更新于 '+formatTime(row.last_success_at):'等待首次更新'}}</small></div></div>
+</article></div></template>

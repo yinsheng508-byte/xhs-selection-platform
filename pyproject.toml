@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "xhs-selection-platform"
+version = "0.1.0"
+description = "Local Xiaohongshu selection platform bootstrap"
+requires-python = ">=3.12,<3.13"
+readme = "README.md"
+dependencies = [
+  "fastapi>=0.121,<1",
+  "uvicorn>=0.34,<1",
+  "pydantic-settings>=2.7,<3",
+  "sqlalchemy>=2.0,<3",
+  "psycopg[binary]>=3.2,<4",
+  "httpx>=0.28,<1",
+  "typer>=0.15,<1",
+  "alembic>=1.14,<2",
+  "python-dotenv>=1,<2",
+]
+
+[project.scripts]
+xhs = "xhs_platform.core.cli:main"
+xhs-api = "xhs_platform.core.api:main"
+xhs-mobile-agent = "xhs_platform.core.processes:mobile_main"
+xhs-monitor-worker = "xhs_platform.core.processes:monitor_main"
+
+[dependency-groups]
+browser = [
+    "playwright>=1.50,<2",
+]
+datasets = [
+    "openpyxl==3.1.5",
+]
+dev = ["pytest>=8.3,<10", "ruff>=0.11,<1"]
+mobile = [
+    "pillow==12.3.0",
+    "uiautomator2==3.7.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/xhs_platform"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

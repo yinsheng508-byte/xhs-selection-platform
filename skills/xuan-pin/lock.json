@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "version": "840934b-compat6",
+  "upstream_commit": "840934b56be2ab21c2cb48481a341541ef1167dd",
+  "repository": "yinsheng508-byte/xiaohongshu-xuanpin-skill",
+  "upstream_files": {
+    "README.md": {
+      "size": 5889,
+      "sha256": "e8b4fd6e99f1e965b42a29092d9fe0b705431dc07afaa5a9b09c2aeb5798e4a3"
+    },
+    "SKILL.md": {
+      "size": 8538,
+      "sha256": "0ea61d473c894836ae93d9b7e268827884b490baa661b25ebfa0eff2eb04313f"
+    },
+    "references/scoring-methodology.md": {
+      "size": 5705,
+      "sha256": "0790e88a36291be94c9ef48b1897bd67cfdd92c3b3c5efde04120296fa632e8d"
+    },
+    "references/xuan-pin-guifan.md": {
+      "size": 13870,
+      "sha256": "fab53ffc5380c6268740235c501f473ee404f5bea3e3b4ded170c2cbdcc2f406"
+    },
+    "references/xuan-pin-research-sources.md": {
+      "size": 6339,
+      "sha256": "f8c92ad23a4ae6ec03d98f37c590457be47bb2af31e268d6ac84da31ab037ac0"
+    },
+    "references/xuan-pin-research.md": {
+      "size": 8477,
+      "sha256": "c264edde9df29c2f4c21a31b4365184537c4b168dae9201eae33be9f0e85ba01"
+    }
+  },
+  "patch_files": {
+    "compatibility.json": {
+      "size": 2562,
+      "sha256": "2bb7505eba6bcf737dd81d53c2d615024267512c8cd658a5b0d00e41d2967c00"
+    },
+    "references/platform-commands.md": {
+      "size": 6524,
+      "sha256": "1c5a1ef60e8d4d8acb6025351f85364eaafc3994f8e54324a225763dc3295fe8"
+    }
+  },
+  "package_files": {
+    "README.md": {
+      "size": 5889,
+      "sha256": "e8b4fd6e99f1e965b42a29092d9fe0b705431dc07afaa5a9b09c2aeb5798e4a3"
+    },
+    "SKILL.md": {
+      "size": 10213,
+      "sha256": "de9dde94e2b4e5cf8c15bc5bd5ea79cfbc98246f4bd6d986f4725a13d713e70e"
+    },
+    "VERSION.json": {
+      "size": 100,
+      "sha256": "29c576d6fe2ff8b875ba0d86e9abd9cd4e80b861364b3b51586df9f9891a6eac"
+    },
+    "references/platform-commands.md": {
+      "size": 6524,
+      "sha256": "1c5a1ef60e8d4d8acb6025351f85364eaafc3994f8e54324a225763dc3295fe8"
+    },
+    "references/scoring-methodology.md": {
+      "size": 5705,
+      "sha256": "0790e88a36291be94c9ef48b1897bd67cfdd92c3b3c5efde04120296fa632e8d"
+    },
+    "references/xuan-pin-guifan.md": {
+      "size": 13870,
+      "sha256": "fab53ffc5380c6268740235c501f473ee404f5bea3e3b4ded170c2cbdcc2f406"
+    },
+    "references/xuan-pin-research-sources.md": {
+      "size": 6339,
+      "sha256": "f8c92ad23a4ae6ec03d98f37c590457be47bb2af31e268d6ac84da31ab037ac0"
+    },
+    "references/xuan-pin-research.md": {
+      "size": 8477,
+      "sha256": "c264edde9df29c2f4c21a31b4365184537c4b168dae9201eae33be9f0e85ba01"
+    }
+  },
+  "command_files": {
+    "加入监控.md": {
+      "size": 416,
+      "sha256": "025dadddc84c2f8bbe3a73bd48785a1c8494653edd9ee16318fbc3732e157b50"
+    },
+    "导出数据.md": {
+      "size": 416,
+      "sha256": "f62860c94bcf84fe63da476daa0c9d52846c415b2e925a1f589da4eedb337dd4"
+    },
+    "更新监控.md": {
+      "size": 416,
+      "sha256": "79eff17764e9dfc8bc859421405b51f076546be379fe86b1d8843239505270fb"
+    },
+    "查看榜单.md": {
+      "size": 416,
+      "sha256": "17ec99c13c8210ec7bd0f7f1184f3af9914e96b51894761f246d6a91723731de"
+    },
+    "查询数据.md": {
+      "size": 416,
+      "sha256": "ab5d7d77f53708a23649aaa2905278fb48ef28c83f24a796fa235ac7d667442a"
+    },
+    "网络恢复.md": {
+      "size": 416,
+      "sha256": "df0781c63764fd1710acefe5bc33d821b58e84d746581cc1b60c04b6a5816b01"
+    },
+    "选品.md": {
+      "size": 404,
+      "sha256": "6a6392a57147324a655209b3e21a066ee24d1647f7338699679a4eb601aee1b7"
+    },
+    "选品分析.md": {
+      "size": 416,
+      "sha256": "79dc54f69ab62b1d51ac25426a7f1530e159162ff3b10d9b6a0e0d2073e1061b"
+    },
+    "选品研究.md": {
+      "size": 416,
+      "sha256": "1f0367753807940e6a8ed9adab5efe674c11ae0cceaae07bd96ab26d35cb00b3"
+    },
+    "选品调研.md": {
+      "size": 416,
+      "sha256": "1957baaa38edf7d51a925f4847f87972ed34bbbafad9b99a38696027ded53801"
+    },
+    "采集商品.md": {
+      "size": 416,
+      "sha256": "2ba69187a5e29a2a32e0830e98b70811f0ba9870123af6009f04ac8e53a98742"
+    },
+    "采集店铺.md": {
+      "size": 416,
+      "sha256": "c8b8c8e37bc2166e1b7487c3f5a9cc3caf9132490ea261b58926387839cd99bc"
+    },
+    "采集笔记.md": {
+      "size": 416,
+      "sha256": "b04c7c34d01b60307fc8c8ca76866a141181ade62f4e3e3d705a08d5a330ff6d"
+    },
+    "采集结果.md": {
+      "size": 416,
+      "sha256": "ae34fddfcd08afff431d46eb5769ddf63ab2ac259c631679e59ec85b70dfd8fe"
+    }
+  },
+  "upstream_manifest_sha256": "5881762ec0da252b6fa9336d6f74b52b26528c7f78d5c6f749bebf3adf2149df",
+  "package_manifest_sha256": "c85a97b0fb5e6c654bb7f2d72cdf8baf232f71f16ae53fb0d690be6e6d81456c",
+  "release_sha256": "841c949ad2e586189805d2887abb58ff61733805624df05a8f8ca639e99adf2f"
+}

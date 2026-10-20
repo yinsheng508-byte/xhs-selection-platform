@@ -1,0 +1,116 @@
+"""Revision 0002 task definitions; leases are embedded in shards."""
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    Table,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+
+from xhs_platform.db.catalog_schema import c, dt, j, metadata
+
+STATES = "'pending','leased','running','paused','retry_wait','partial_completed','completed','failed','cancelled'"
+agents = Table(
+    "agents",
+    metadata,
+    c("id", UUID, primary_key=True),
+    c("stable_instance_key", nullable=False, unique=True),
+    c("host_id", nullable=False),
+    c("producer_name", nullable=False),
+    c("producer_version", nullable=False),
+    c("capabilities", JSONB, nullable=False),
+    c("resource_slots_json", JSONB, nullable=False),
+    c("status", nullable=False, server_default="active"),
+    dt("heartbeat_at", True, nullable=False),
+    j("runtime_summary_json"),
+)
+tasks = Table(
+    "tasks",
+    metadata,
+    c("id", UUID, primary_key=True),
+    c("task_type", nullable=False),
+    c("requested_by", nullable=False),
+    c("request_text"),
+    j("request_json"),
+    c("request_digest", nullable=False),
+    c("idempotency_key", nullable=False, unique=True),
+    c("status", nullable=False, server_default="pending"),
+    c("total_shards", Integer, nullable=False),
+    c("completed_shards", Integer, nullable=False, server_default="0"),
+    c("failed_shards", Integer, nullable=False, server_default="0"),
+    c("control_version", Integer, nullable=False, server_default="0"),
+    dt("created_at", True, nullable=False),
+    dt("started_at"),
+    dt("finished_at"),
+    CheckConstraint(f"status IN ({STATES})"),
+)
+shards = Table(
+    "task_shards",
+    metadata,
+    c("id", UUID, primary_key=True),
+    Column("task_id", UUID, ForeignKey("tasks.id", ondelete="RESTRICT"), nullable=False),
+    c("shard_key", nullable=False),
+    c("shard_type", nullable=False),
+    j("payload_json"),
+    c("capability_required", nullable=False),
+    c("status", nullable=False, server_default="pending"),
+    dt("available_at", True, nullable=False),
+    Column("lease_owner", UUID, ForeignKey("agents.id", ondelete="RESTRICT")),
+    c("lease_token"),
+    dt("lease_expires_at"),
+    c("resource_key"),
+    c("attempt_sequence", Integer, nullable=False, server_default="0"),
+    c("checkpoint_revision", Integer, nullable=False, server_default="0"),
+    j("checkpoint_json"),
+    j("execution_context_json"),
+    c("success_count", Integer, nullable=False, server_default="0"),
+    c("failure_count", Integer, nullable=False, server_default="0"),
+    c("skip_count", Integer, nullable=False, server_default="0"),
+    c("retry_count", Integer, nullable=False, server_default="0"),
+    c("recovery_count", Integer, nullable=False, server_default="0"),
+    j("last_error"),
+    dt("created_at", True, nullable=False),
+    dt("updated_at", True, nullable=False),
+    CheckConstraint(f"status IN ({STATES})"),
+    UniqueConstraint("task_id", "shard_key", name="uq_task_shard_key"),
+    Index("ix_shards_due", "status", "available_at", "id"),
+    Index("ix_shards_lease", "lease_expires_at"),
+)
+# Explicit SQL predicate is used for the partial unique index.
+
+Index(
+    "uq_active_resource",
+    shards.c.resource_key,
+    unique=True,
+    postgresql_where=text("status IN ('leased','running')"),
+)
+attempts = Table(
+    "task_attempts",
+    metadata,
+    c("id", UUID, primary_key=True),
+    Column("shard_id", UUID, ForeignKey("task_shards.id", ondelete="RESTRICT"), nullable=False),
+    c("sequence", Integer, nullable=False),
+    Column("agent_id", UUID, ForeignKey("agents.id", ondelete="RESTRICT"), nullable=False),
+    c("device_id", nullable=False),
+    c("producer_version", nullable=False),
+    c("lease_token_digest", nullable=False),
+    dt("started_at", True, nullable=False),
+    dt("finished_at"),
+    c("duration_ms", BigInteger),
+    c("input_digest", nullable=False),
+    j("execution_context_history"),
+    j("result_counts"),
+    j("actions_json"),
+    j("error"),
+    c("retry_count", Integer, nullable=False, server_default="0"),
+    dt("next_retry_at"),
+    c("end_reason"),
+    UniqueConstraint("shard_id", "sequence", name="uq_attempt_sequence"),
+)
+TASK_TABLES = [agents, tasks, shards, attempts]

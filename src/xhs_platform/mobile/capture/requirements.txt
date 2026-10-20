@@ -1,0 +1,2 @@
+# Optional sidecar only. Core/root lock files remain owned by Integration.
+mitmproxy==12.2.3

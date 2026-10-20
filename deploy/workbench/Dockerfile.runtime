@@ -1,0 +1,21 @@
+# Reuse a fixed, already built runtime only when both dependency inputs match.
+# Use the regular Dockerfile whenever pyproject.toml or uv.lock changes.
+ARG RUNTIME_IMAGE=xhs-workbench:runtime-required
+FROM ${RUNTIME_IMAGE}
+USER root
+ENV XDG_CONFIG_HOME=/tmp/.chromium XDG_CACHE_HOME=/tmp/.chromium
+RUN command -v xauth >/dev/null && command -v Xvfb >/dev/null || (apt-get update && apt-get install -y --no-install-recommends xvfb xauth && rm -rf /var/lib/apt/lists/*)
+COPY pyproject.toml uv.lock /tmp/runtime-inputs/
+RUN .venv/bin/python -c "from pathlib import Path; import hashlib; inputs=('pyproject.toml','uv.lock'); assert all(hashlib.sha256(Path('/app',p).read_bytes()).digest()==hashlib.sha256(Path('/tmp/runtime-inputs',p).read_bytes()).digest() for p in inputs), 'Runtime dependency inputs differ; use the full Dockerfile'" && rm -rf /app/src /app/migrations /tmp/runtime-inputs
+# Older API runtime layers can contain only headless-shell. The page transport
+# requires the full Chromium executable for its headed session.
+RUN .venv/bin/playwright install chromium --no-shell && chmod -R a+rX /opt/browsers && .venv/bin/python -c "from pathlib import Path; from playwright.sync_api import sync_playwright; p=sync_playwright().start(); assert Path(p.chromium.executable_path).is_file(), 'Full Chromium is missing'; p.stop()"
+COPY src ./src
+COPY migrations ./migrations
+COPY alembic.ini README.md ./
+COPY deploy/workbench/heartbeat.py /app/heartbeat.py
+COPY deploy/workbench/initialize.py /app/initialize.py
+ARG RELEASE_SHA
+LABEL org.opencontainers.image.revision=$RELEASE_SHA
+ENV XHS_RELEASE_SHA=$RELEASE_SHA
+USER workbench

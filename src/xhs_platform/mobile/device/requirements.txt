@@ -1,0 +1,3 @@
+# Optional G01 environment; Core owner may integrate into shared dependency groups later.
+uiautomator2==3.7.0
+Pillow==12.3.0
