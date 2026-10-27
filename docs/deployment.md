@@ -1,5 +1,11 @@
 # Linux 部署与版本核对
 
+[返回总说明](../README.md) · [安装路线](installation/README.md) · [让AI安装](installation/ai-setup.md) · [Web功能手册](features/web-workbench.md)
+
+本文是 **Linux服务端版** 的部署路线。Windows和Mac用户可通过浏览器使用已部署的网站，不需要先安装Android模拟器。Mac本地开发见平台指南；Windows雷电采集尚待适配，不能以Linux镜像可运行替代Windows设备验收。
+
+第一次使用时，把AI安装指南中的“自建Web”请求交给有服务器访问权限的助手，先完成新实例、账号和有限样本，再按本页开启常驻服务。下面涉及真实数据库和进程；示例不应覆盖已有服务。
+
 部署模板位于 `deploy/workbench`，包含 PostgreSQL 16、同一个应用镜像的 API / Worker / scheduler，以及宿主 Nginx 静态站点模板。所有示例值必须替换成自己的值；本仓不包含正式服务器配置。
 
 ## 构建固定制品

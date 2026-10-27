@@ -1,0 +1,113 @@
+# Windows 指南：推荐雷电，先准备环境并识别适配范围
+
+[返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md)
+
+**当前没有已完成适配的Windows雷电采集版。** 这份文档帮助你选路线、让AI准备工具与雷电、核对ADB，并明确下一步。它不把“安装好雷电”当作“本项目已能采集”。
+
+## 先看你属于哪一种情况
+
+| 目标 | 现在怎么做 | 当前边界 |
+|---|---|---|
+| 浏览已有Web、添加监控、收藏和筛选 | 浏览器访问已部署地址 | 不需要安装模拟器或本地Python |
+| 自己长期运行Web监控 | 推荐独立Linux服务端，Windows用于访问/管理 | 按部署指南重新配置与验收 |
+| 准备手机商品采集 | 推荐雷电本地64位版；先做环境与ADB检测 | 原生采集运行适配待完成 |
+| 准备千帆榜单采集 | 在雷电准备千帆、小红书与本人登录 | 千帆MuMu适配器尚未替换成雷电 |
+| 希望所有组件都在Windows本机 | 可评估WSL2/Docker Linux服务加Windows雷电 | 本仓尚无该组合端到端验收 |
+
+## 为什么不能直接照 Mac 的命令运行
+
+当前固定源码中存在以下真实限制：
+
+| 限制 | 相关位置 | 影响 |
+|---|---|---|
+| 直接导入POSIX `fcntl` | outbox/store.py、mobile/device/session.py、rankings/store.py等 | Windows原生Python不具备相同模块，部分CLI导入即可受阻 |
+| MuMu工具路径固定 | mobile/rankings/device.py | 千帆不能通过普通collector.json切成雷电 |
+| POSIX进程与句柄管理 | mobile/device/session.py、rankings/runner.py | 子进程传递、锁与收尾需要正式适配 |
+| Mac专用抓包依赖 | mobile/capture/runtime-requirements.lock | 不能原封不动当Windows依赖锁使用 |
+| macOS服务管理 | core/runtime.py、scripts/dev | launchd启动方式不适用Windows |
+
+`monitor_ua_platform=Windows`只是浏览器请求平台配置，不是Windows设备适配开关。WSL2能提供Linux的文件锁环境，但不会自动解决Windows进程、路径、ADB连接、代理和资源锁的一致性。
+
+## 第一步：让 AI 检测 Windows 工具
+
+先检测系统版本、CPU架构、硬件虚拟化、已有工具和正在运行的模拟器。不要直接关闭Hyper-V、系统安全或其他软件来尝试“提速”。
+
+需要Git或uv时，AI可在确认WinGet可用后按官方来源安装缺失工具：
+
+```powershell
+winget install --id Git.Git --exact
+winget install --id astral-sh.uv --exact
+uv python install 3.12
+```
+
+这一步只是工具准备，不要接着把Mac抓包依赖锁安装失败当作可忽略项。仅做雷电准备也不必先装前端、数据库和Docker。
+
+## 第二步：从官方渠道安装雷电
+
+- 推荐雷电官方本地64位版，单实例起步，记录实际版本和安装目录。
+- 可以参考官方雷电9和当前版本的开发者说明；不同版本目录、界面和工具名可能不同。
+- 在设置中按实际界面启用本地ADB调试连接；需要本人确认的设置由AI明确说明。
+- 在该实例中由本人登录小红书；使用千帆榜单时再安装并登录千帆。
+
+下载与说明：[雷电官网](https://www.ldmnq.com/)、[官方ADB教程](https://help.ldmnq.com/docs/LD9adbserver)、[官方命令行说明](https://www.ldplayer.net/support/introduction-to-ldplayer-command-line-interface.html)。模拟器支持ADB不代表本项目已适配。
+
+## 第三步：让 AI 找出真实实例与 serial
+
+在PowerShell运行以下只读检测；AI也可以自动发现目录，不能硬猜`C:\LDPlayer`或固定端口。
+
+```powershell
+$LdInstallDir = Read-Host '请输入雷电实际安装目录'
+$LdConsole = Join-Path $LdInstallDir 'ldconsole.exe'
+if (-not (Test-Path $LdConsole)) {
+    $LdConsole = Join-Path $LdInstallDir 'dnconsole.exe'
+}
+$LdAdb = Join-Path $LdInstallDir 'adb.exe'
+if (-not (Test-Path $LdConsole) -or -not (Test-Path $LdAdb)) {
+    throw '未找到雷电命令行工具和ADB，请核对安装目录'
+}
+& $LdConsole list2
+& $LdAdb devices -l
+```
+
+从实际输出选择目标设备，不自动取第一条记录。再检查：
+
+```powershell
+$LdSerial = Read-Host '请输入刚才确认的设备serial'
+& $LdAdb -s $LdSerial shell getprop ro.build.version.release
+& $LdAdb -s $LdSerial shell pm path com.xingin.xhs
+& $LdAdb -s $LdSerial shell pm path com.xingin.eva
+```
+
+最后一条只在需要千帆时检查。`list2`用于实例索引等信息，`adb devices`用于设备连接；二者需要对应核实。不同官方教程可能给出设备号或端口公式，实际输出才是本机依据。不要把`emulator-5554`和TCP端口5555当成同一个值。
+
+如果已有其他设备或工具使用ADB，不直接执行`adb kill-server`、`quitall`或结束全机模拟器。先记录冲突和实际所属进程，处理指定实例。
+
+## 第四步：保存环境准备结果
+
+让AI在本机私有目录记录：
+
+- Windows版本与架构；雷电版本和实际工具路径。
+- 目标实例索引、实际serial及Android版本。
+- 小红书/千帆是否安装、本人是否完成登录。
+- ADB是否正常；证书/抓包是否已经在本人环境完成验证。
+- 本项目的文件锁、进程、依赖和千帆设备适配尚缺什么。
+
+**到这里通过的结论是“Windows雷电环境准备与只读检测完成”。** 不应填写“商品采集通过”或“千帆报告通过”，也不应默默修改源码去尝试绕过上述限制。
+
+## Windows 用户怎样使用 Web
+
+### 直接访问已有站点
+
+由部署者提供网站地址、学员入口密码或运营账号。使用[Web工作台手册](../features/web-workbench.md)，不需要把Linux后端安装在Windows上。
+
+### 自己部署
+
+推荐让AI在本人指定的Linux服务器按[部署指南](../deployment.md)配置，再从Windows浏览器访问。服务端的抓取、计算与每日排期均在该Linux环境运行。
+
+若选择WSL2/Docker Desktop，先按[Docker官方Windows安装文档](https://docs.docker.com/desktop/setup/install/windows-install/)核对系统要求与后端设置；Linux命令在对应Linux环境执行，PowerShell检测雷电仍在Windows执行。项目现有compose服务为Linux镜像，不能切成Windows容器理解为已完成适配。虚拟化兼容性、浏览器、文件权限、网络和采样都需单独验证。
+
+## 什么时候才能称为 Windows 雷电版可用
+
+需要正式完成设备发现、锁/进程控制、平台依赖、代理归还、未知动作停止等适配，并至少验证：单设备有限商品入库、千帆固定流程、断点恢复、停止清理、账号限制、重启连接与数据正确性。现在的环境准备文档不替代这些验收。
+
+本轮文档不会交付或暗示这些能力已经完成。后续适配应在独立任务中开发，并在真实Windows雷电环境留下验证结果。

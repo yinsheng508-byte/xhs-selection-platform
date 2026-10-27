@@ -1,5 +1,7 @@
 # 系统结构
 
+[返回总说明](../README.md) · [功能手册](features/web-workbench.md) · [平台安装范围](installation/README.md)
+
 ```mermaid
 flowchart LR
   CLI[CLI / 选品入口] --> API[FastAPI 中心服务]
