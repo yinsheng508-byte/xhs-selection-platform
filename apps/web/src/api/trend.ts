@@ -1,3 +1,4 @@
+import {pinnedDataset} from './edition'
 import { get } from './request'
 import type { TrendPage } from './types'
 export type TrendRange='7d'|'30d'
@@ -7,7 +8,7 @@ let epoch=0
 export function invalidateTrends(){epoch++;cache.clear()}
 export function loadTrend(kind:string,id:string,range:TrendRange,signal:AbortSignal,cursor?:string,fresh=false):Promise<TrendPage>{
   if(signal.aborted)return Promise.reject(new DOMException('Cancelled','AbortError'))
-  const key=JSON.stringify([epoch,kind,id,range,cursor||''])
+  const key=JSON.stringify([epoch,pinnedDataset.value,kind,id,range,cursor||''])
   const saved=cache.get(key)
   if(!fresh&&saved&&saved.until>Date.now())return Promise.resolve(saved.data)
   let item=pending.get(key)

@@ -1,4 +1,5 @@
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import {editionRevision,editionPath} from './edition'
 import { ApiError, get, type QueryParams } from './request'
 
 export function createQueryController<T>(load: (signal: AbortSignal) => Promise<T>) {
@@ -27,7 +28,7 @@ export function createQueryController<T>(load: (signal: AbortSignal) => Promise<
 }
 
 export function useReadonlyQuery<T>(source: () => {path: string; params?: QueryParams}, options: { onRefresh?: () => void | Promise<unknown>; intervalMs?: number; autoRefresh?: boolean; isActive?: () => boolean } = {}) {
-  const key = computed(() => { const s=source(); return JSON.stringify([s.path, Object.entries(s.params ?? {}).sort(([a],[b])=>a.localeCompare(b))]) })
+  const key = computed(() => { const s=source(); return JSON.stringify([s.path,editionPath(s.path)?editionRevision.value:0, Object.entries(s.params ?? {}).sort(([a],[b])=>a.localeCompare(b))]) })
   const controller = createQueryController<T>((signal) => { const s=source(); return get<T>(s.path,s.params,{signal}) })
   let disposed = false
   let previousIdentity = ''

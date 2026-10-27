@@ -99,7 +99,7 @@ def commit_preview(
     conn,
     *,
     expected_digest,
-    include_shops=False,
+    include_shops=True,
     add_reason=None,
     links=None,
     task_id=None,
@@ -163,6 +163,10 @@ def commit_preview(
             canonical_url=shop_url,
         )
         counts["shops_added" if added else "already_present"] += 1
+    if include_shops:
+        from .enrollment import associate_shop
+        for item in result['items']:
+            if item['kind']=='goods':associate_shop(conn,item['platform_id'])
     audit(
         conn,
         "monitor_add",

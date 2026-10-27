@@ -22,6 +22,7 @@ from xhs_platform.mobile.comments.cli import app as comment_app
 from xhs_platform.monitoring.cli import monitor_app
 from xhs_platform.reports.datasets.cli import app as dataset_app
 from xhs_platform.reports.runs.cli import app as report_app
+from xhs_platform.mobile.rankings.cli import app as ranking_app
 
 app = typer.Typer(help="XHS selection platform CLI (F01 bootstrap).")
 
@@ -113,6 +114,7 @@ for command, name in (
 app.add_typer(monitor_app, name="monitor")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(report_app, name="report")
+app.add_typer(ranking_app, name="ranking")
 app.add_typer(keyword_app, name="keyword")
 app.add_typer(root_app, name="root")
 

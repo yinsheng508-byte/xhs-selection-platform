@@ -92,12 +92,24 @@ def new_session(conn, account_id, now=None):
     return token
 
 
-def login_shared(conn, password, encoded, visitor=None, learner_name=None):
+def valid_browser_key(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is not None
+
+
+def browser_key_for(account, visitor):
+    """Only expose a recovery secret that already belongs to this browser account."""
+    if (account["role"] == "student" and valid_browser_key(visitor)
+            and hmac.compare_digest(account["username"].encode(), ("visitor-" + token_hash(visitor)[:56]).encode())):
+        return visitor
+    return None
+
+
+def login_shared(conn, password, encoded, visitor=None, learner_name=None, browser_key=None):
     """A shared entry secret grants student access; an opaque cookie retains browser quota."""
     if not encoded or not password_ok(password, encoded):
         return None
-    if not visitor or not re.fullmatch(r"[A-Za-z0-9_-]{43}", visitor):
-        visitor = secrets.token_urlsafe(32)
+    if not valid_browser_key(visitor):
+        visitor = browser_key if valid_browser_key(browser_key) else secrets.token_urlsafe(32)
     username = "visitor-" + token_hash(visitor)[:56]
     conn.execute(
         pg_insert(accounts)
@@ -238,7 +250,8 @@ def install_guard(app, settings):
             or method == "GET"
             and (
                 path == "/api/v1/product-categories"
-                or path == "/api/v1/workbench/overview"
+                or path.startswith("/api/v1/workbench/submissions/")
+                or path in ("/api/v1/workbench/overview","/api/v1/workbench/dataset")
                 or path.startswith(("/api/v1/monitoring/goods", "/api/v1/monitoring/shops"))
             )
         )

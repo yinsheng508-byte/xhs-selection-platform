@@ -16,6 +16,7 @@ from xhs_platform.workbench.schema import watchlists
 
 def enroll(conn, account, kind, ids, batch_id, request_id):
     conn.execute(__import__("sqlalchemy").text("SET LOCAL statement_timeout = 120000"))
+    conn.execute(select(func.pg_advisory_xact_lock(func.hashtext("monitor-enrollment"))))
     catalog, key = (goods if kind == "goods" else shops), KEYS[kind]
     query = select(catalog.c[key]).where(catalog.c.deleted_at.is_(None))
     if batch_id:
@@ -60,6 +61,9 @@ def enroll(conn, account, kind, ids, batch_id, request_id):
             ).all()
         )
         active = [pid for pid in candidates if states[pid] == "active"]
+        from .catalog_access import share
+        for pid in active:
+            share(conn, target_kind, pid, reason="operator enrollment")
         counts["skipped"].extend(
             {"kind": target_kind, "platform_id": pid, "status": states[pid]}
             for pid in candidates
@@ -111,7 +115,9 @@ def enroll(conn, account, kind, ids, batch_id, request_id):
 
     active = add_many(kind, accepted)
     plans = []
-    if active:
+    from xhs_platform.monitoring.runs import needs_initial
+    needed = needs_initial(conn, kind, active, at)
+    if needed:
         plans.append(
             create_manual(
                 conn,
@@ -119,8 +125,8 @@ def enroll(conn, account, kind, ids, batch_id, request_id):
                 idempotency_key="operator:"
                 + latest_slot(at).isoformat()
                 + ":"
-                + hashlib.sha256("\n".join(active).encode()).hexdigest()[:24],
-                target_ids=active,
+                + hashlib.sha256("\n".join(needed).encode()).hexdigest()[:24],
+                target_ids=needed,
             )
         )
     if kind == "goods" and active:
@@ -132,6 +138,7 @@ def enroll(conn, account, kind, ids, batch_id, request_id):
         ):
             parents.setdefault(seller, pid)
         shop_ids = add_many("shop", sorted(parents), parents)
+        shop_ids = needs_initial(conn, "shop", shop_ids, at)
         if shop_ids:
             plans.append(
                 create_manual(
@@ -163,7 +170,16 @@ def control(conn, kind, pid, action):
     if action == "resume" and previous == "active":
         return {"kind": kind, "platform_id": pid, "status": "active"}
     result = control_target(conn, kind, pid, action)
+    if action == "remove":
+        from .catalog_access import withdraw
+        withdraw(conn, kind, pid)
     if action == "resume":
+        from .schema import catalog_visibility
+        # Only restore a previously shared object explicitly withdrawn by remove.
+        conn.execute(update(catalog_visibility).where(catalog_visibility.c.target_type==kind,
+            catalog_visibility.c.platform_id==pid,catalog_visibility.c.status=='withdrawn',
+            catalog_visibility.c.reason!='operator remove private').values(
+                status='shared',reason='operator resumed',updated_at=func.clock_timestamp()))
         if kind == "goods":
             queue_cover(conn, pid)
         # The previous immediate task may already have ended while paused.

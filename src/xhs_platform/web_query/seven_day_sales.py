@@ -7,9 +7,31 @@ from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 
 from xhs_platform.monitoring.observations import TABLES as OBS
 from xhs_platform.monitoring.targets import KEYS
+from xhs_platform.monitoring.versions import active_version
 
 
 def seven_day_sales(conn, kind):
+    if conn.info.get('display_dataset'):
+        from xhs_platform.display.service import weekly_projection
+        return weekly_projection(conn,kind)
+    if active_version().startswith('monitor-growth-v3'):
+        from xhs_platform.monitoring.schema import growth_metrics
+        obs,key=OBS[kind],KEYS[kind]
+        latest=select(obs.c.id,obs.c[key],func.row_number().over(partition_by=obs.c[key],
+            order_by=[obs.c.producer_observed_at.desc(),obs.c.id.desc()]).label('rn')).where(
+            obs.c.origin=='native_monitor',obs.c.fetch_status.in_(('success','partial_success')),
+            obs.c.sales_value.is_not(None)).subquery('weekly_anchor')
+        week=growth_metrics.c.policy_context['seven_day']
+        return select(growth_metrics.c.target_platform_id.label('platform_id'),
+            cast(week['value'].astext,BigInteger).label('seven_day_sales'),literal('exact').label('seven_day_precision'),
+            cast(func.left(week['start']['observed_at'].astext,10),Date).label('seven_day_start'),
+            cast(func.left(week['end']['observed_at'].astext,10),Date).label('seven_day_end'),
+            cast(week['start']['sales_value'].astext,BigInteger).label('seven_day_start_sales'),
+            cast(week['end']['sales_value'].astext,BigInteger).label('seven_day_end_sales')).join(
+                latest,(latest.c.id==growth_metrics.c.current_observation_id) & (latest.c.rn==1)
+                & (latest.c[key]==growth_metrics.c.target_platform_id)).where(
+                    growth_metrics.c.target_type==kind,growth_metrics.c.calculation_version==active_version(),
+                    week['value'].astext.is_not(None)).subquery('seven_day_sales')
     obs, key = OBS[kind], KEYS[kind]
     today = func.date_trunc("day", func.timezone("Asia/Shanghai", func.now())).op("AT TIME ZONE")("Asia/Shanghai")
     first = today - timedelta(days=6)

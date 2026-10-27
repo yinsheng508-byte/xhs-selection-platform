@@ -10,11 +10,27 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from xhs_platform.contracts.core import utc_time
 
 
+class EditionMeta(BaseModel):
+    quality: dict | None = None
+    partial: bool = False
+    calculation_version: str | None = None
+    dataset_id: str | None = None
+    data_cutoff: datetime | None = None
+    published_at: datetime | None = None
+    reference_day: date | None = None
+    stage: str | None = None
+    state_as_of: datetime | None = None
+    scope_changed: bool = False
+    coverage: dict | None = None
+
+
 class MonitorQuery(BaseModel):
+    dataset_id: UUID | None = None
     limit: int = Field(default=50, ge=1, le=100)
     cursor: str | None = Field(default=None, max_length=2048)
     page: int | None = Field(default=None, ge=1, le=1000000)
     view: Literal["all", "mine", "growth", "low-fan", "sales-7d", "favorites"] = "all"
+    activity_scope: Literal['recent','historical'] = 'recent'
 
     @field_validator("view", mode="before")
     @classmethod
@@ -97,6 +113,8 @@ class MonitorItem(BaseModel):
     shop_url: str | None = None
     url_meta: dict | None = None
     current_price: str | None = None
+    price_observed_at: datetime | None = None
+    metric_context: dict = Field(default_factory=dict)
     current_fans: str | None = None
     sales_fans_ratio: str | None = None
     sales_fans_ratio_precision: str | None = None
@@ -148,7 +166,7 @@ class MonitorItem(BaseModel):
     source_task_id: str | None = None
 
 
-class PageMeta(BaseModel):
+class PageMeta(EditionMeta):
     next_cursor: str | None
     prev_cursor: str | None
     total_count: str
@@ -189,7 +207,7 @@ class MonitorRun(BaseModel):
     error_message: str | None = None
 
 
-class MonitorOverview(BaseModel):
+class MonitorOverview(EditionMeta):
     goods: TargetStats
     shops: TargetStats
     successful_observations_24h: str
@@ -204,6 +222,7 @@ class MonitorOverview(BaseModel):
 
 
 class TrendPoint(BaseModel):
+    metric_context: dict | None = None
     stored_observed_at: datetime | None = None
     received_at: datetime | None = None
     origin: str = "native_monitor"
@@ -229,7 +248,7 @@ class TrendPoint(BaseModel):
     ineligible_reason: str | None = None
 
 
-class TrendPage(BaseModel):
+class TrendPage(EditionMeta):
     calculation_version: str | None = None
     granularity: Literal["raw", "day"] = "raw"
     platform_id: str
@@ -251,7 +270,7 @@ class RelatedGoodsQuery(DetailQuery):
     sort_direction: Literal["asc", "desc"] = "desc"
 
 
-class MonitorDetail(BaseModel):
+class MonitorDetail(EditionMeta):
     item: MonitorItem
     linked_shop_monitored: bool | None = None
     queried_at: datetime
@@ -273,6 +292,7 @@ class SourceItem(BaseModel):
 
 
 class SourcePage(PageMeta):
+    source_access: str | None = None
     items: list[SourceItem]
 
 

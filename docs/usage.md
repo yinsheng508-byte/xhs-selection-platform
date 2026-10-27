@@ -12,7 +12,7 @@ uv run alembic current
 uv run xhs version
 ```
 
-本版迁移头为 `0013_growth_inputs`；实际以 `uv run alembic heads` 为准。迁移已有库前先备份并检查当前版本。`alembic upgrade head` 会修改指定数据库。
+本版迁移头为 `0019_monitor_policy_context`；实际以 `uv run alembic heads` 为准。迁移已有库前先备份并检查当前版本。`alembic upgrade head` 会修改指定数据库。迁移并不自动完成历史复算、v3 指针切换或首版数据发布。
 
 ## 启动内部采集 API 与前端
 
@@ -103,7 +103,11 @@ uv run python -m xhs_platform.monitoring.worker --once --task-id MONITOR_TASK_UU
 
 ## Web 操作
 
-工作台的商品与店铺页面支持添加完整链接或分享短链、查看状态、趋势及收藏。运营 `/manage` 可上传 CSV/XLSX/历史包并显式选择加入监控。运营上传不会自动把所有新目录数据变成每日目标。
+工作台的商品与店铺页面支持添加完整链接或分享短链、查看状态、趋势及收藏。运营 `/manage` 可上传 CSV/XLSX/历史包并显式选择加入监控，也可分页检查导入和首次采集回执。运营上传不会自动把所有新目录数据变成每日目标。展示页面读取已发布稳定数据版，原始采样成功与新数据版发布是两个步骤。
+
+v3 算法实现位于 `monitoring/policy_v3.py`；计算指针由 `monitoring/versions.py` 管理。未配置指针的新环境默认仍为 v2。已有历史的切换需要离线重算、输入校验、显式激活和新数据版发布，不要只改版本文件来冒充计算完成。`python -m xhs_platform.display --help` 查看首版构建和数据版回退入口；这些命令会写自己的指定数据库。
+
+同一浏览器 Cookie 丢失时，登录流程会尝试本地恢复秘密；不要清理该站点的 localStorage 或把其中内容当作显示偏好分享。换浏览器或同时清空两种存储无法自动恢复原收藏。
 
 创建自己的运营账号使用交互口令，避免把密码放进命令历史：
 
@@ -114,3 +118,27 @@ uv run python -m xhs_platform.workbench.cli invite YOUR_OPERATOR --role operator
 学员统一入口还需要配置自己的 `XHS_WORKBENCH_ENTRY_PASSWORD_HASH`。散列格式和算法见 `workbench/auth.py` 的 `password_hash`，真实散列只保存在私有环境文件。普通用户可见范围与额度由服务端校验。
 
 数据集导出可通过 `xhs dataset --help` 使用。固定 Skill 包只用于原有导出/选品规则，不包含任何采集结果。完整 AI 报告导入校验的范围限制见根 README。
+
+## 千帆榜单与店铺销量前三
+
+当前适配 macOS 的 `/Applications/MuMuPlayer.app` 和第一台正在运行的 MuMu 模拟器（index 0），需要自行登录千帆、小红书并准备受信任的抓包证书。Windows、其他模拟器路径及其他槽位不属于本版已适配范围。
+
+单独安装依赖，避免 mitmproxy 与日常环境相互影响：
+
+```sh
+uv venv --python 3.12 .venv-ranking
+uv pip install --python .venv-ranking/bin/python -e . -r requirements-ranking.txt
+.venv-ranking/bin/xhs ranking --help
+```
+
+确认该模拟器没有其他活动占用后，手动执行：
+
+```sh
+.venv-ranking/bin/xhs ranking collect --device emulator-1 --limit 200 --fans-lt 2000 --top-k 3
+.venv-ranking/bin/xhs ranking status --run-id RUN_ID
+.venv-ranking/bin/xhs ranking report --run-id RUN_ID
+```
+
+`RUN_ID` 来自创建回执。私有断点默认保存在 `~/.xhs-selection-platform/ranking-runs/`，全局 `--root` 参数放在子命令前。`stop --run-id RUN_ID` 请求当前流程停止；只有完成错误检查和必要的人工登录后，才使用 `resume --run-id RUN_ID`。`needs_agent`、`needs_human` 和 `finished/partial` 都要查看实际 counts、outcome 和清理回执，不能只看进程退出。
+
+五张 Excel 表、Markdown 和 JSON 分别保留排名、低粉筛选、账号店铺映射、前三商品及覆盖情况。榜单不会自动写入中心目录或加入每日监控。公开仓提供原生 CLI；内部项目的快捷 Skill 和当日排除历史账号的一次性适配不随本仓发布。

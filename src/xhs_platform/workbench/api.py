@@ -1,6 +1,7 @@
 from typing import Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response, Query, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, update
@@ -23,6 +24,7 @@ class Login(BaseModel):
     username: str | None = Field(default=None, min_length=2, max_length=64)
     password: str = Field(min_length=1, max_length=256)
     learner_name: str | None = Field(default=None, max_length=64)
+    browser_key: str | None = Field(default=None, min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$")
 
     @field_validator("learner_name")
     @classmethod
@@ -61,6 +63,7 @@ def login(body: Login, request: Request, conn=WRITE):
             secret.get_secret_value() if secret else None,
             request.cookies.get(auth.VISITOR_COOKIE),
             body.learner_name,
+            browser_key=body.browser_key,
         )
         token, visitor = result if result else (None, None)
     if token is None:
@@ -73,7 +76,10 @@ def login(body: Login, request: Request, conn=WRITE):
             },
             status_code=401,
         )
-    response = JSONResponse({"status": "ok"})
+    response = JSONResponse(
+        {"status": "ok", **({"browser_key": visitor} if visitor else {})},
+        headers={"Cache-Control": "no-store"},
+    )
     response.set_cookie(
         auth.COOKIE,
         token,
@@ -95,8 +101,10 @@ def login(body: Login, request: Request, conn=WRITE):
 
 
 @router.get("/me")
-def me(request: Request, account=ACCOUNT, conn=READ):
+def me(request: Request, response: Response, account=ACCOUNT, conn=READ):
+    response.headers["Cache-Control"] = "no-store"
     return {
+        "browser_key": auth.browser_key_for(account, request.cookies.get(auth.VISITOR_COOKIE)),
         "account": {
             "username": account.get("display_name")
             or ("学员" if account["username"].startswith("visitor-") else account["username"]),
@@ -142,8 +150,21 @@ def submit(body: Submission, request: Request, account=ACCOUNT, conn=WRITE):
 
 
 @router.get("/submissions")
-def submissions(account=ACCOUNT, conn=READ):
-    return service.own_submissions(conn, account["id"])
+def submissions(account=ACCOUNT, conn=READ, limit: int = Query(default=50, ge=1, le=100),
+                cursor: str | None = Query(default=None, max_length=2048),
+                stage: Literal["all", "pending"] = "all", dataset_id: UUID | None = None,
+                kind: Literal["goods", "shop"] | None = None):
+    return service.own_submissions(conn, account["id"], limit=limit, cursor=cursor, stage=stage, dataset_id=str(dataset_id) if dataset_id else None, kind=kind)
+
+
+@router.get("/submissions/{submission_id}")
+def submission_receipt(submission_id: UUID, account=ACCOUNT, conn=READ):
+    from sqlalchemy import select
+    row = conn.execute(select(service.submissions).where(
+        service.submissions.c.id == submission_id, service.submissions.c.account_id == account["id"])).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Submission not found")
+    return service.receipt(conn, row)
 
 
 @router.post("/invitations")
@@ -224,3 +245,22 @@ def favorite(body: Favorite, request: Request, account=ACCOUNT, conn=WRITE):
             )
         )
     return {"is_favorite": body.enabled}
+
+
+@router.get('/dataset')
+def current_dataset(account=ACCOUNT, conn=READ):
+    from xhs_platform.display.service import resolve
+    from datetime import UTC,datetime
+    row=resolve(conn)
+    if not row:return {'dataset_id':None,'status':'preparing'}
+    from datetime import time,timedelta
+    from zoneinfo import ZoneInfo
+    from xhs_platform.display.schema import datasets
+    from sqlalchemy import select
+    now=datetime.now(ZoneInfo('Asia/Shanghai'))
+    expected=datetime.combine(now.date(),time(8),now.tzinfo)
+    if now<expected:expected-=timedelta(days=1)
+    report=conn.execute(select(datasets.c.state,datasets.c.cutoff).where(datasets.c.slot_key==f'{expected.date()}:main')).first()
+    status='published' if row['published_at']>=expected else 'unchanged' if report and report.state=='unchanged' else 'delayed'
+    return {'dataset_id':str(row['id']),'published_at':row['published_at'],'data_cutoff':row['cutoff'],
+        'status':status,'last_publication_check':report.cutoff if report else None}

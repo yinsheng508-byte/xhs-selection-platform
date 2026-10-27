@@ -37,7 +37,7 @@ def add(service, request, step):
     if not isinstance(links, list) or len(links) > 10000:
         raise CoreError("MONITOR_SELECTION_LIMIT", "validation")
     links = sorted({parse_link(link).canonical_url for link in links})
-    include_shops = p.get("include_shops", False)
+    include_shops = p.get("include_shops", True)
     if type(include_shops) is not bool:
         raise CoreError("INVALID_PAYLOAD", "validation")
     outcomes, targets = [], {"goods": set(), "shop": set()}

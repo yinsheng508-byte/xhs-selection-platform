@@ -26,6 +26,10 @@ def cached(conn, kind, pid, at=None):
     ]
     if kind == "shop":
         condition.append(obs.c.sales_precision == "exact")
+        from xhs_platform.monitoring.versions import active_version
+        if active_version().startswith('monitor-growth-v3'):
+            condition.extend([obs.c.fans_value.is_not(None),obs.c.parser_version.like('shop-ssr-v%')])
+            return conn.scalar(select(obs.c.id).where(*condition).limit(1)) is not None
         fans = conn.execute(
             select(shops.c.current_fans, shops.c.fans_observed_at).where(shops.c.seller_id == pid)
         ).first()
@@ -42,6 +46,11 @@ def cached(conn, kind, pid, at=None):
 def embedded_shop(conn, seller_id, data_root):
     """Use the original response's time; cached reads never create fake fetches."""
     obs = OBS["goods"]
+    from xhs_platform.monitoring.versions import active_version
+    if active_version().startswith('monitor-growth-v3'):
+        # Embedded shop counts are not calibrated as equivalent to the SSR series.
+        # Keep SSR collection independent instead of creating a false cache hit.
+        return None
     at = conn.scalar(select(func.clock_timestamp()))
     rows = conn.execute(
         select(obs, evidence_files.c.relative_path)

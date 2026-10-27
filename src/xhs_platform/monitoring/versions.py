@@ -32,7 +32,7 @@ def using_version(version=None,*,root=None):
 
 
 def activate(root,version,metadata):
-    if not version.startswith('monitor-growth-v2'):raise CoreError('GROWTH_VERSION_NOT_ACCEPTED','validation')
+    if not re.fullmatch(r'monitor-growth-v[23](?:-[A-Za-z0-9_-]+)?',version):raise CoreError('GROWTH_VERSION_NOT_ACCEPTED','validation')
     directory=Path(root)/'monitor';directory.mkdir(parents=True,exist_ok=True)
     path=directory/'growth-version.json';temp=directory/('growth-version.'+uuid4().hex+'.tmp')
     temp.write_text(json.dumps({'version':version,**metadata},default=str,ensure_ascii=False,sort_keys=True))

@@ -68,14 +68,15 @@ def list_categories(conn):
             item["goods_count"] = str(counts.get(str(item["id"]), 0))
         from datetime import UTC, datetime
 
-        result.append({
+        if not ctx.get("single"):
+            result.append({
             "id": MANUAL_CATEGORY_ID,
             "name": MANUAL_CATEGORY_NAME,
             "normalized_name": MANUAL_CATEGORY_NAME,
             "goods_count": str(counts.get(MANUAL_CATEGORY_ID, 0)),
             "created_at": datetime.now(UTC),
             "updated_at": datetime.now(UTC),
-        })
+            })
     return {"items": result}
 
 
@@ -259,12 +260,13 @@ def monitor_commit(conn, category_id, expected_digest):
     created = (
         insert(targets)
         .from_select(
-            ["goods_id", "add_source", "add_reason", "next_scheduled_slot"],
+            ["goods_id", "add_source", "add_reason", "next_scheduled_slot", "include_shop"],
             select(
                 members.c.goods_id,
                 literal("category"),
                 literal("分类：" + result["category_name"]),
                 literal(next_slot(now)),
+                literal(True),
             ),
         )
         .on_conflict_do_nothing(index_elements=["goods_id"])
@@ -272,6 +274,9 @@ def monitor_commit(conn, category_id, expected_digest):
         .cte()
     )
     added = conn.scalar(select(func.count()).select_from(created))
+    active_ids=list(conn.scalars(select(targets.c.goods_id).where(targets.c.goods_id.in_(select(members.c.goods_id)),targets.c.status=='active')))
+    from xhs_platform.monitoring.enrollment import associate_shop
+    for pid in active_ids:associate_shop(conn,pid,at=now)
     # Same pending-only, on-conflict-do-nothing semantics as queue_cover; no download here.
     cover_ids = select(members.c.goods_id, literal("monitor_cover"), literal("pending")).join(
         targets, and_(targets.c.goods_id == members.c.goods_id, targets.c.status != "removed")

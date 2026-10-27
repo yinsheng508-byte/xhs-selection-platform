@@ -64,7 +64,7 @@ class MonitorAdapter:
             latest = select(obs.c.id.label("observation_id"), obs.c[key].label("platform_id"),
                 func.row_number().over(partition_by=obs.c[key], order_by=(obs.c.observed_at.desc(), obs.c.id.desc())).label("position")
             ).where(obs.c[key].in_(scopes[kind]), obs.c.fetch_status.in_(("success", "partial_success")),
-                    obs.c.sales_value.is_not(None)).subquery()
+                    obs.c.sales_value.is_not(None),(obs.c.origin=='native_monitor' if 'origin' in obs.c else True),obs.c.producer_observed_at<=cutoff).subquery()
             metrics = related(select(schema.growth_metrics).join(latest, and_(
                 schema.growth_metrics.c.current_observation_id == latest.c.observation_id,
                 schema.growth_metrics.c.target_type == kind
@@ -141,8 +141,10 @@ class MonitorAdapter:
         data["coverage_gaps"] = [gap for gap in data["coverage_gaps"] if gap != "C3_not_ready"]
         if not self.frozen:
             data["coverage_gaps"].append("C3_candidate_not_published")
-        data["export_scope"] = "monitor" if self.frozen else "monitor-candidate"
-        data["complete"] = self.frozen and not data["truncated"]
+        # A published producer version does not freeze this selection as a formal edition.
+        data['stage']='candidate';data['dataset_id']=None
+        data["export_scope"] = "monitor-candidate"
+        data["complete"] = False
         data["coverage_complete"] = not data["coverage_gaps"]
         data["rank_scope"] = {"scope": "selection", "available": True,
             "sort": "official M05 ordering, restricted in SQL", "c3_version": self.c3_version}

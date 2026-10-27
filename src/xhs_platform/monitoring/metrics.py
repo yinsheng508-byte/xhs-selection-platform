@@ -33,15 +33,23 @@ def web_sample(row):
     return row.get('origin','native_monitor')=='native_monitor' or (row.get('source_context') or {}).get('web_verified') is True
 
 
-def pair(conn,kind,platform_id,*,current_id=None):
+def pair(conn,kind,platform_id,*,current_id=None,version=None):
     if kind not in TABLES:raise CoreError('INVALID_PAYLOAD','validation')
     table=TABLES[kind]
     query=select(table).where(table.c[KEYS[kind]]==platform_id,_successful(table))
     if current_id is None:query=query.where(table.c.origin=='native_monitor')
     else:query=query.where(table.c.id==current_id)
     current=conn.execute(query.order_by(table.c.producer_observed_at.desc(),table.c.id.desc()).limit(1)).mappings().first()
-    if current is None or not web_sample(current):return None,None
+    is_v3=(version or active_version()).split('-')[2]=='v3'
+    if current is None or (not is_v3 and not web_sample(current)):return None,None
     current=dict(current);at=sample_time(current)
+    if is_v3:
+        from .policy_v3 import prepare
+        history=list(conn.execute(select(table).where(table.c[KEYS[kind]]==platform_id,
+            table.c.producer_observed_at<=at)).mappings())
+        values,context,previous=prepare(kind,current,history)
+        current['_v3_values']=values;current['_v3_context']=context
+        return current,previous
     query=select(table).where(table.c[KEYS[kind]]==platform_id,_successful(table),
         table.c.id!=current['id'],table.c.producer_observed_at<=at,
         func.coalesce(table.c.source_context['original_key'].astext,table.c.observation_key)!=logical_key(current))
@@ -96,10 +104,17 @@ def _signature_value(value):
 
 
 def append_metric(conn,kind,platform_id,current,previous,*,version):
-    values=evaluate(current,previous)
+    is_v3=version.split('-')[2]=='v3'
+    if is_v3 and '_v3_values' not in current:
+        raise CoreError('GROWTH_POLICY_MISMATCH','validation')
+    values=dict(current['_v3_values']) if is_v3 else evaluate(current,previous)
     signature=checksum({'current':{k:_signature_value(current.get(k)) for k in ('observation_key','payload_digest','producer_observed_at','sales_value','sales_precision','parser_version','normalization_version')},
                        'previous':{k:_signature_value(previous.get(k)) for k in ('observation_key','payload_digest','producer_observed_at','sales_value','sales_precision','parser_version','normalization_version')} if previous else None,
                        'reason':values['ineligible_reason'],'algorithm':'strict-over-6h-v2'})
+    if is_v3:
+        context=current['_v3_context']
+        signature=checksum(context)
+        values['policy_context']=__import__('json').loads(__import__('json').dumps(context,default=str))
     values.update(target_type=kind,target_platform_id=platform_id,calculation_version=version,input_digest=signature)
     for key,scale in [('interval_hours','0.00000001'),('estimated_24h_growth','0.0001')]:
         if values[key] is not None:values[key]=values[key].quantize(Decimal(scale))
@@ -111,11 +126,18 @@ def append_metric(conn,kind,platform_id,current,previous,*,version):
         metric_id=row['id']
     else:
         metric_id=conn.scalar(insert(growth_metrics).values(**values).returning(growth_metrics.c.id))
+    from .anomalies import ANOMALIES,protect_inputs
+    if values['ineligible_reason'] in ANOMALIES|{'POST_ANOMALY_BASELINE'}:
+        from .policy_v3 import input_summary
+        summaries=[input_summary(kind,r) for r in (previous,current) if r is not None]
+        summaries+=(current.get('_v3_context') or {}).get('anomaly_inputs',[])
+        summaries=list({(r['id'],r['logical_key']):r for r in summaries}.values())
+        protect_inputs(conn,kind,platform_id,metric_id,version,values['ineligible_reason'],summaries)
     return {'status':'rank_eligible' if values['rank_eligible'] else 'baseline_only' if values['ineligible_reason'] in ('ONLY_ONE_OBSERVATION','INTERVAL_TOO_SHORT') else 'ineligible',
             'metric_id':metric_id,**values}
 
 
 def recalculate(conn,kind,platform_id,*,current_id=None,version=None):
-    current,previous=pair(conn,kind,platform_id,current_id=current_id)
+    current,previous=pair(conn,kind,platform_id,current_id=current_id,version=version)
     if current is None:return {'status':'baseline_only','current_observation_id':None}
     return append_metric(conn,kind,platform_id,current,previous,version=version or active_version())

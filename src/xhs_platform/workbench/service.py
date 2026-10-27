@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, select, update, and_, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from xhs_platform.contracts.core import CoreError
@@ -49,8 +49,31 @@ def queue_target(conn, kind, platform_id, at=None):
     )
 
 
+def ensure_initial(conn, kind, platform_id, at):
+    """Reuse in-flight work; one explicit same-day repair, never a new retry loop."""
+    if cached(conn, kind, platform_id, at):
+        return None
+    from xhs_platform.monitoring.runs import TASK_TYPES
+    running = conn.scalar(select(tasks.c.id).where(
+        tasks.c.task_type == TASK_TYPES[kind],
+        tasks.c.status.not_in(("completed", "partial_completed", "failed", "cancelled")),
+        tasks.c.request_json["target_ids"].contains([platform_id])).order_by(tasks.c.created_at).limit(1))
+    if running:
+        return running
+    planned = queue_target(conn, kind, platform_id, at)
+    task_id = planned["task_id"]
+    if task_id and conn.scalar(select(tasks.c.status).where(tasks.c.id == task_id)) in (
+        "completed", "partial_completed", "failed", "cancelled"
+    ):
+        task_id = create_manual(conn, kind=kind,
+            idempotency_key=f"workbench-repair:{latest_slot(at).isoformat()}:{platform_id}",
+            target_ids=[platform_id])["task_id"]
+    return task_id
+
+
 def submit(conn, account, link, idempotency_key, *, known_seller=None):
     target = parse_link(link)
+    conn.execute(select(func.pg_advisory_xact_lock(func.hashtext("monitor-enrollment"))))
     # Stable lock order: user -> object. Concurrent requests cannot exceed the day quota.
     conn.execute(
         select(accounts.c.id).where(accounts.c.id == account["id"]).with_for_update()
@@ -89,6 +112,8 @@ def submit(conn, account, link, idempotency_key, *, known_seller=None):
     if not free and quota(conn, account["id"], at)["remaining"] < 1:
         raise CoreError("DAILY_QUOTA_EXCEEDED", "validation", message="今日10个添加额度已用完")
     task_id = None
+    if existing is not None:
+        task_id = ensure_initial(conn, target.kind, target.platform_id, at)
     if existing is None:
         add_target(
             conn,
@@ -129,13 +154,8 @@ def submit(conn, account, link, idempotency_key, *, known_seller=None):
             add_target(
                 conn, "goods", target.platform_id, add_source="user_specified", include_shop=True
             )
-        seller = conn.scalar(
-            select(goods.c.seller_id).where(goods.c.goods_id == target.platform_id)
-        )
-        if seller and add_target(
-            conn, "shop", seller, add_source="goods_shop", source_goods_id=target.platform_id
-        ):
-            queue_target(conn, "shop", seller, at)
+        from xhs_platform.monitoring.enrollment import associate_shop
+        associate_shop(conn,target.platform_id,at=at)
     conn.execute(
         pg_insert(watchlists)
         .values(
@@ -146,6 +166,8 @@ def submit(conn, account, link, idempotency_key, *, known_seller=None):
         )
         .on_conflict_do_nothing()
     )
+    from .catalog_access import share
+    share(conn, target.kind, target.platform_id, reason="user submission")
     record = {
         "id": uuid4(),
         "account_id": account["id"],
@@ -186,7 +208,9 @@ def receipt(conn, row):
 
     def state(t, object_kind, object_id):
         if not t:
-            return {"status": "pending", "observed_at": None, "error_code": None}
+            return {"status": "seller_unknown" if not object_id else "not_monitored", "observed_at": None, "error_code": None}
+        if t['status']!='active':
+            return {'status':t['status'],'observed_at':t['last_success_at'],'error_code':t['last_failure_code']}
         ready = t["baseline_ready"]
         if ready and row["status"] in ("pending", "partial"):
             ready = cached(conn, object_kind, object_id)
@@ -196,13 +220,39 @@ def receipt(conn, row):
             "error_code": t["last_failure_code"],
         }
 
+    from .schema import catalog_visibility
+    hidden = conn.scalar(select(catalog_visibility.c.status).where(
+        catalog_visibility.c.target_type == kind,
+        catalog_visibility.c.platform_id == platform_id)) == "withdrawn"
+    from xhs_platform.monitoring.observations import TABLES as OBS
+    obs = OBS[kind]
+    sample = conn.execute(select(obs).where(obs.c[KEYS[kind]] == platform_id,
+        obs.c.origin == "native_monitor", obs.c.fetch_status.in_(("success", "partial_success")),
+        obs.c.sales_value.is_not(None)).order_by(obs.c.producer_observed_at.desc(), obs.c.id.desc()).limit(1)).mappings().first() if not hidden else None
+    initial = None if hidden else {"platform_id": platform_id, "target_type": kind,
+        "sales_value": str(sample["sales_value"]) if sample else None,
+        "sales_precision": sample["sales_precision"] if sample else "missing",
+        "observed_at": sample["producer_observed_at"] if sample else None,
+        "observation_id": str(sample["id"]) if sample else None}
+    from xhs_platform.monitoring.schema import growth_metrics
+    from xhs_platform.monitoring.versions import active_version
+    from xhs_platform.display.schema import datasets,items
+    version=active_version()
+    metric=conn.execute(select(growth_metrics).where(growth_metrics.c.target_type==kind,
+        growth_metrics.c.target_platform_id==platform_id,growth_metrics.c.current_observation_id==sample['id'],
+        growth_metrics.c.calculation_version==version)).mappings().first() if sample else None
+    published=conn.execute(select(items.c.current_observation_id,datasets.c.id,datasets.c.calculation_version).join(datasets,items.c.dataset_id==datasets.c.id)
+        .where(datasets.c.state=='published',items.c.target_type==kind,items.c.platform_id==platform_id)).mappings().first() if not hidden else None
+    calculation={'status':'calculated' if metric and metric['estimated_24h_growth'] is not None else
+        'accumulating' if metric else 'pending' if sample else 'awaiting_sample',
+        'reason':metric['ineligible_reason'] if metric else None,'policy_version':version}
     return {
         "id": str(row["id"]),
         "target_type": kind,
         "platform_id": platform_id,
-        "name": conn.scalar(select(goods.c.title).where(goods.c.goods_id == platform_id))
+        "name": None if hidden else (conn.scalar(select(goods.c.title).where(goods.c.goods_id == platform_id))
         if kind == "goods"
-        else conn.scalar(select(shops.c.name).where(shops.c.seller_id == platform_id)),
+        else conn.scalar(select(shops.c.name).where(shops.c.seller_id == platform_id))),
         "seller_id": seller_id,
         "canonical_url": row["canonical_url"],
         "status": row["status"],
@@ -212,20 +262,58 @@ def receipt(conn, row):
         "shop": state(shop, "shop", seller_id),
         "error_code": row.get("error_code"),
         "created_at": row.get("created_at"),
+        "result_stage": "initial",
+        "dataset_id": None,
+        "state_as_of": conn.scalar(select(func.clock_timestamp())),
+        "initial_item": initial,
+        "visibility_state": "withdrawn" if hidden else "shared",
+        "collection": {"status": conn.scalar(select(tasks.c.status).where(tasks.c.id == row["task_id"])) if row.get("task_id") else "reused" if sample else "pending"},
+        "calculation":None if hidden else calculation,
+        "publication":{'status':'withdrawn' if hidden else 'published' if published and sample
+            and published['current_observation_id']==sample['id'] and published['calculation_version']==version
+            else 'pending_edition' if sample else 'awaiting_sample',
+            'dataset_id':str(published['id']) if published else None},
     }
 
 
-def own_submissions(conn, account_id):
-    rows = conn.execute(
-        select(submissions)
-        .where(submissions.c.account_id == account_id)
-        .order_by(submissions.c.created_at.desc(), submissions.c.id)
-        .limit(50)
-    ).mappings()
-    return {"items": [receipt(conn, r) for r in rows]}
+def own_submissions(conn, account_id, *, limit=50, cursor=None, stage="all", dataset_id=None, kind=None):
+    import base64, json
+    from uuid import UUID
+    query = select(submissions).where(submissions.c.account_id == account_id)
+    if kind is not None:
+        if kind not in ('goods','shop'):raise CoreError('INVALID_FILTER','validation')
+        query = query.where(submissions.c.target_type == kind)
+    scope = [str(account_id), stage, dataset_id] + ([kind] if kind else [])
+    if stage == "pending":
+        latest = select(submissions.c.id).where(submissions.c.account_id == account_id).distinct(
+            submissions.c.target_type, submissions.c.platform_id).order_by(
+            submissions.c.target_type, submissions.c.platform_id, submissions.c.created_at.desc(), submissions.c.id.desc())
+        query = query.where(submissions.c.id.in_(latest), submissions.c.status != "failed")
+        if dataset_id:
+            from xhs_platform.display.schema import items as display_items
+            query = query.where(~select(display_items.c.platform_id).where(
+                display_items.c.dataset_id == UUID(dataset_id),
+                display_items.c.target_type == submissions.c.target_type,
+                display_items.c.platform_id == submissions.c.platform_id).exists())
+        else:
+            query = query.where(submissions.c.status.in_(("pending", "partial")))
+    if cursor:
+        try:
+            raw = json.loads(base64.urlsafe_b64decode(cursor))
+            if raw[0] != scope:raise ValueError
+            at, id_ = datetime.fromisoformat(raw[1]), UUID(raw[2])
+        except (ValueError, TypeError, KeyError, IndexError):
+            raise CoreError("INVALID_CURSOR", "validation") from None
+        query = query.where(or_(submissions.c.created_at < at, and_(submissions.c.created_at == at, submissions.c.id < id_)))
+    rows = list(conn.execute(query.order_by(submissions.c.created_at.desc(), submissions.c.id.desc()).limit(limit+1)).mappings())
+    next_cursor = None
+    if len(rows) > limit:
+        row = rows[limit-1]
+        next_cursor = base64.urlsafe_b64encode(json.dumps([scope,row["created_at"].isoformat(),str(row["id"])]).encode()).decode()
+    return {"items": [receipt(conn, r) for r in rows[:limit]], "next_cursor": next_cursor}
 
 
-def reconcile(conn):
+def reconcile(conn, *, plan_missing=True):
     """Recover receipts after worker/process failure; never edits source observations."""
     rows = list(
         conn.execute(
@@ -268,7 +356,7 @@ def reconcile(conn):
                     else None
                 )
                 shop_ready = bool(shop and cached(conn, "shop", seller_id))
-                if shop and shop["status"] == "active" and not shop_ready:
+                if plan_missing and shop and shop["status"] == "active" and not shop_ready:
                     queue_target(conn, "shop", seller_id)
                 status = "completed" if shop_ready else "partial"
             else:

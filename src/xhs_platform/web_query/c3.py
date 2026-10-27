@@ -72,6 +72,9 @@ class RankingItem(BaseModel):
 
 
 class RankingPage(BaseModel):
+    dataset_id: str | None = None
+    calculation_version: str | None = None
+    stage: str = 'audit'
     ranking: RankingName
     items: list[RankingItem]
     next_cursor: str | None
@@ -87,9 +90,27 @@ def ranking_router(service, *, calculation_version: str):
         name: RankingName,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         after: Annotated[str | None, Query(max_length=2048)] = None,
+        dataset_id: Annotated[str | None, Query(max_length=36)] = None,
         conn=read,
     ):
-        result = service(conn, name, limit=limit, after=after)
+        version=(conn.info.get('display_dataset') or {}).get('calculation_version') or (calculation_version() if callable(calculation_version) else calculation_version)
+        if version.startswith('monitor-growth-v3'):
+            from xhs_platform.web_query.monitor_list import monitor_list
+            from xhs_platform.web_query.monitor_models import MonitorQuery
+            from xhs_platform.display.service import metadata
+            kind='shop' if name=='shop-growth' else 'goods'
+            page=monitor_list(conn,kind,MonitorQuery(view='low-fan' if name=='low-fan-high-sales' else 'growth',limit=limit,cursor=after))
+            rows=[]
+            for item in page['items']:
+                context=item.get('metric_context') or {}
+                rows.append(dict(item,metric_id=context.get('metric_id'),current_value=item['current_sales'],
+                    current_sales_text=item['sales_text'],previous_sales_text=None,price=item['current_price'],
+                    fans=item['current_fans'],calculated_at=context.get('calculated_at')))
+            return RankingPage.model_validate({**metadata(conn),'ranking':name,'items':rows,'next_cursor':page.get('next_cursor')})
+        from xhs_platform.monitoring.versions import using_version
+        with using_version(version):
+            result = service(conn, name, limit=limit, after=after)
+        result.update(stage='audit',calculation_version=version)
         result = {
             **result,
             "items": [

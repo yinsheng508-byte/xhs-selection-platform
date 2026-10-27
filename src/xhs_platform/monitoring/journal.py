@@ -85,11 +85,10 @@ class ResponseJournal:
             or meta.finished_at is None
             or (datetime.now(UTC) - meta.finished_at).total_seconds() > 600
         ):
-            archive = self.root / "unconfirmed"
-            archive.mkdir(exist_ok=True, mode=0o700)
-            # Preserve original attribution; never pretend a new lease took this sample.
-            os.replace(path, archive / (path.stem + "." + uuid4().hex + ".json"))
-            return None
+            # Keep the original receipt in place until an operator/offline
+            # reconciliation proves its original-attempt fact. Never silently
+            # convert an unconfirmed response into a fresh network request.
+            raise RuntimeError('MONITOR_RESPONSE_JOURNAL_RECONCILIATION_REQUIRED')
         from xhs_platform.contracts.core import Error
 
         return FetchResponse(
@@ -98,3 +97,46 @@ class ResponseJournal:
 
     def ack(self, task_id, kind, target):
         self.path(task_id, kind, target).unlink(missing_ok=True)
+
+    def quarantine(self, task_id, kind, target):
+        """Move an unreadable or unconfirmed receipt aside so it cannot block
+        the shard. The receipt is preserved under ``unconfirmed/`` for offline
+        reconciliation (see ``reconcile_committed``) — never silently deleted."""
+        path = self.path(task_id, kind, target)
+        if not path.exists():
+            return None
+        archive = self.root / "unconfirmed"
+        archive.mkdir(parents=True, exist_ok=True, mode=0o700)
+        dest = archive / (path.stem + "." + uuid4().hex + ".json")
+        path.replace(dest)
+        return dest
+
+
+def reconcile_committed(engine,root,*,limit=100):
+    """Acknowledge only a fact committed with this receipt's original attribution."""
+    from sqlalchemy import select,insert
+    from xhs_platform.monitoring.observations import TABLES,KEYS
+    from xhs_platform.db.catalog_schema import operation_audits
+    root=Path(root);result={'acknowledged':0,'unconfirmed':0,'invalid':0}
+    if not root.is_dir():return result
+    archive=root/'unconfirmed'
+    archived=list(archive.glob('*.json')) if archive.is_dir() and not archive.is_symlink() else []
+    paths=(list(root.glob('*.json'))+archived)[:limit]
+    for path in paths:
+        if path.is_symlink():continue
+        try:
+            row=json.loads(path.read_text());kind=row['target_type'];obs=TABLES[kind]
+            body=base64.b64decode(row['body'],validate=True)
+            if hashlib.sha256(body).hexdigest()!=row['body_sha256']:raise ValueError()
+            with engine.begin() as conn:
+                committed=conn.scalar(select(obs.c.id).where(obs.c.task_id==row['task_id'],
+                    obs.c.attempt_id==row['attempt_id'],obs.c[KEYS[kind]]==row['target_id'],
+                    obs.c.response_sha256==row['body_sha256']).limit(1))
+                if not committed:result['unconfirmed']+=1;continue
+                conn.execute(insert(operation_audits).values(operation_type='monitor_journal_confirmed',actor_type='system',
+                    target_type=kind,target_ref=row['target_id'],summary=json.dumps({'observation_id':committed,
+                        'original_task_id':row['task_id'],'original_attempt_id':row['attempt_id'],'body_sha256':row['body_sha256']}),
+                    affected_rows=1,result='success'))
+            path.unlink();result['acknowledged']+=1
+        except (ValueError,KeyError,OSError,TypeError):result['invalid']+=1
+    return result

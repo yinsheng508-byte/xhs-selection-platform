@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily XHS workbench backup
+[Timer]
+OnCalendar=*-*-* 03:10:00 Asia/Shanghai
+Persistent=true
+[Install]
+WantedBy=timers.target

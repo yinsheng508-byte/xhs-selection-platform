@@ -99,6 +99,17 @@ export interface CategoryGoods {
 }
 
 export interface CategoryGoodsPage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   next_cursor: string | null
   prev_cursor: string | null
   total_count: string
@@ -180,6 +191,17 @@ export interface Error {
 }
 
 export interface MonitorDetail {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   item: MonitorItem
   linked_shop_monitored?: boolean | null
   queried_at: string
@@ -199,6 +221,8 @@ export interface MonitorItem {
   shop_url?: string | null
   url_meta?: Record<string, unknown> | null
   current_price?: string | null
+  price_observed_at?: string | null
+  metric_context?: Record<string, unknown>
   current_fans?: string | null
   sales_fans_ratio?: string | null
   sales_fans_ratio_precision?: string | null
@@ -251,6 +275,17 @@ export interface MonitorItem {
 }
 
 export interface MonitorOverview {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   goods: TargetStats
   shops: TargetStats
   successful_observations_24h: string
@@ -265,6 +300,17 @@ export interface MonitorOverview {
 }
 
 export interface MonitorPage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   next_cursor: string | null
   prev_cursor: string | null
   total_count: string
@@ -277,10 +323,12 @@ export interface MonitorPage {
 }
 
 export interface MonitorQuery {
+  dataset_id?: string | null
   limit?: number
   cursor?: string | null
   page?: number | null
   view?: "all" | "mine" | "growth" | "low-fan" | "sales-7d" | "favorites"
+  activity_scope?: "recent" | "historical"
   category?: string | null
   text?: string | null
   name_text?: string | null
@@ -325,6 +373,17 @@ export interface MonitorRun {
 }
 
 export interface ObservationPage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   next_cursor: string | null
   prev_cursor: string | null
   total_count: string
@@ -364,6 +423,9 @@ export interface RankingItem {
 }
 
 export interface RankingPage {
+  dataset_id?: string | null
+  calculation_version?: string | null
+  stage?: string
   ranking: "goods-growth" | "shop-growth" | "low-fan-high-sales"
   items: Array<RankingItem>
   next_cursor: string | null
@@ -388,6 +450,17 @@ export interface RelatedGoodsItem {
 }
 
 export interface RelatedGoodsPage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   next_cursor: string | null
   prev_cursor: string | null
   total_count: string
@@ -436,6 +509,17 @@ export interface SourceItem {
 }
 
 export interface SourcePage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
+  calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   next_cursor: string | null
   prev_cursor: string | null
   total_count: string
@@ -444,6 +528,7 @@ export interface SourcePage {
   limit: number
   sort: string
   queried_at: string
+  source_access?: string | null
   items: Array<SourceItem>
 }
 
@@ -457,7 +542,17 @@ export interface TargetStats {
 }
 
 export interface TrendPage {
+  quality?: Record<string, unknown> | null
+  partial?: boolean
   calculation_version?: string | null
+  dataset_id?: string | null
+  data_cutoff?: string | null
+  published_at?: string | null
+  reference_day?: string | null
+  stage?: string | null
+  state_as_of?: string | null
+  scope_changed?: boolean
+  coverage?: Record<string, unknown> | null
   granularity?: "raw" | "day"
   platform_id: string
   range: "24h" | "7d" | "30d"
@@ -469,6 +564,7 @@ export interface TrendPage {
 }
 
 export interface TrendPoint {
+  metric_context?: Record<string, unknown> | null
   stored_observed_at?: string | null
   received_at?: string | null
   origin?: string

@@ -82,6 +82,9 @@ def project_links(kind, row):
 
 def monitor_links(kind, row):
     result = dict(row)
+    # Each price keeps its own evidence time; publication/last_seen is not sampling.
+    price_meta = (row.get('current_fields_meta') or {}).get('price', {})
+    result['price_observed_at'] = price_meta.get('at') if row.get('current_price') is not None else None
     source = (
         {"goods_id": row["platform_id"]} if kind == "goods" else {"seller_id": row["platform_id"]}
     )

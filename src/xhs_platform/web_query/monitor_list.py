@@ -58,7 +58,7 @@ def monitor_base(kind, include_collected=False, category_scope=None):
     fallback = literal(False)
     approximate_unchanged = literal(False)
     yesterday = None
-    if kind == "goods":
+    if kind == "goods" and not active_version().startswith('monitor-growth-v3'):
         # This is a display fallback, never a replacement observation or calculation.
         # Freeze calendar boundaries in the transaction and use Shanghai, not server TZ.
         today = func.date_trunc("day", func.timezone("Asia/Shanghai", func.now())).op("AT TIME ZONE")("Asia/Shanghai")
@@ -109,6 +109,26 @@ def monitor_base(kind, include_collected=False, category_scope=None):
         "missing",
     )
     ratio = cast(sales_value, Numeric) / func.nullif(shops.c.current_fans, 0)
+    metric_context=func.coalesce(growth_metrics.c.policy_context,cast(literal('{}'),__import__('sqlalchemy').dialects.postgresql.JSONB))
+    from xhs_platform.db.catalog_schema import operation_audits
+    failed=select(operation_audits.c.id).where(operation_audits.c.operation_type=='monitor_growth_failed',
+        operation_audits.c.target_ref==literal(kind+':')+cast(success.c.id,__import__('sqlalchemy').Text)+literal(':'+active_version())).exists()
+    if active_version().startswith('monitor-growth-v3'):
+        slot=func.date_trunc('day',func.timezone('Asia/Shanghai',func.now())).op('AT TIME ZONE')('Asia/Shanghai')
+        current_qualified=func.coalesce(and_(success.c.producer_observed_at>=slot,
+            success.c.producer_observed_at<=func.now(),success.c.producer_observed_at>=func.now()-timedelta(hours=36),
+            sales_precision=='exact',metric_context['source_basis'].astext.is_not(None)),False)
+        fans_known=func.coalesce(and_(shops.c.current_fans.is_not(None),shops.c.fans_observed_at.is_not(None),
+            shops.c.fans_source.in_(('shop_ssr','goods_detail','http_structured')),
+            shops.c.current_fields_meta['fans']['precision'].astext=='exact',
+            shops.c.current_fields_meta['fans_conflict'].is_(None)),False)
+        fans_fresh=and_(fans_known,shops.c.fans_observed_at<=func.now(),shops.c.fans_observed_at>=func.now()-timedelta(hours=36))
+        ratio=case((fans_known,ratio),else_=None)
+        metric_context=metric_context.op('||')(func.jsonb_build_object('current_qualified',current_qualified,
+            'fans_qualified',fans_fresh,'fans_known',fans_known,'reference_slot',slot,
+            'metric_id',cast(growth_metrics.c.id,__import__('sqlalchemy').Text),'calculated_at',growth_metrics.c.calculated_at,
+            'metric_status',case((growth_metrics.c.id.is_not(None),growth_metrics.c.policy_context['metric_status'].astext),
+                (failed,'failed'),(success.c.id.is_not(None),'pending'),else_='awaiting_sample')))
     fields = [
         (func.coalesce(target.c.id, entity.c.id) if include_collected else target.c.id).label("id"),
         entity.c.current_fields_meta,
@@ -166,11 +186,12 @@ def monitor_base(kind, include_collected=False, category_scope=None):
         growth_at.label("growth_observed_at"),
         fallback.label("growth_is_fallback"),
         growth_metrics.c.calculation_version,
-        case((approximate_unchanged, "APPROXIMATE_UNCHANGED"), else_=func.coalesce(
-            growth_metrics.c.ineligible_reason,
+        metric_context.label('metric_context'),
+        case((approximate_unchanged, "APPROXIMATE_UNCHANGED"), (fallback, None),
+            (growth_metrics.c.id.is_not(None), growth_metrics.c.ineligible_reason), (failed,'CALCULATION_FAILED'),else_=(
             case((target.c.id.is_(None), "NOT_MONITORED"), (success.c.id.is_not(None), "CALCULATION_PENDING"), else_="BASELINE_ONLY")
             if include_collected
-            else case((success.c.id.is_not(None), "CALCULATION_PENDING"), else_="BASELINE_ONLY"),
+            else case((success.c.id.is_not(None), "CALCULATION_PENDING"), else_="BASELINE_ONLY")
         )).label("ineligible_reason"),
         shops.c.current_fans,
         ratio.label("sales_fans_ratio"),
@@ -317,7 +338,19 @@ def monitor_list(conn, kind, query, *, summary_only=False):
         base = base.where(table.c.monitor_status == query.monitor_status)
     else:
         base = base.where(table.c.monitor_status != "removed")
-    if kind == "shop" and query.view == "low-fan":
+    version=(conn.info.get('display_dataset') or {}).get('calculation_version') or active_version()
+    if version.startswith('monitor-growth-v3') and query.view in ('growth','low-fan'):
+        recent=query.activity_scope=='recent' or query.view=='growth'
+        base=base.where(table.c.monitor_status=='active')
+        if recent:
+            base=base.where(table.c.metric_context['current_qualified'].astext=='true',
+                table.c.estimated_24h_growth.is_not(None))
+        if query.view=='low-fan':
+            base=base.where(table.c.current_fans<LOW_FAN_LIMIT,
+                table.c.current_sales>=100 if kind=='goods' else and_(table.c.current_sales>1000,table.c.sales_precision=='exact'),
+                table.c.metric_context['fans_qualified' if recent else 'fans_known'].astext=='true')
+            if recent:base=base.where(table.c.estimated_24h_growth>0)
+    elif kind == "shop" and query.view == "low-fan":
         base = base.where(
             table.c.monitor_status == "active",
             table.c.current_fans < LOW_FAN_LIMIT,
@@ -392,7 +425,7 @@ def monitor_list(conn, kind, query, *, summary_only=False):
         else "current_sales"
         if conn.info.get("include_collected") and query.view == "all"
         else "current_sales"
-        if kind == "shop" and query.view == "low-fan"
+        if query.view == "low-fan" and (kind == "shop" or query.activity_scope=='historical')
         else "estimated_24h_growth"
         if query.view in ("growth", "low-fan")
         else "created_at"
@@ -435,5 +468,8 @@ def monitor_list(conn, kind, query, *, summary_only=False):
             if kind == "goods" and row["image_status"] == "saved"
             else None
         )
+    if conn.info.get('display_dataset'):
+        for row in result['items']:
+            if row.get('cover_url'):row['cover_url']+='?dataset_id='+str(conn.info['display_dataset']['id'])
     result["items"] = [monitor_links(kind, row) for row in result["items"]]
     return result

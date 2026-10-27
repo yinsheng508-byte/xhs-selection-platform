@@ -216,6 +216,11 @@ operation_audits = Table(
     CheckConstraint("result IN ('success','failed')"),
     Index("ix_audit_time", "created_at"),
 )
+# Durable per-object request reservations must be indexed at collection speed.
+Index('ix_audit_operation_target_time',operation_audits.c.operation_type,
+      operation_audits.c.target_ref,operation_audits.c.created_at)
+Index('ix_goods_deleted_id',goods.c.goods_id,postgresql_where=goods.c.deleted_at.is_not(None))
+Index('ix_shops_deleted_id',shops.c.seller_id,postgresql_where=shops.c.deleted_at.is_not(None))
 CATALOG_TABLES = [
     shops,
     goods,

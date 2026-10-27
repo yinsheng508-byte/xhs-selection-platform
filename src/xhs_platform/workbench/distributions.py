@@ -47,10 +47,13 @@ BANDS = {
 def goods_distributions(conn):
     b = visible_base(conn, "goods")
     sales = case((b.c.sales_precision.in_(("exact", "approximate")), b.c.current_sales))
+    from xhs_platform.monitoring.versions import active_version
+    policy=(conn.info.get('display_dataset') or {}).get('calculation_version') or active_version()
+    revenue_basis=b.c.estimated_24h_growth if policy.startswith('monitor-growth-v3') else sales
     values = {
         "sales": sales,
         "price": b.c.current_price,
-        "revenue": case((b.c.current_price >= 0, sales * b.c.current_price)),
+        "revenue": case((b.c.current_price >= 0, revenue_basis * b.c.current_price)),
         "growth": b.c.estimated_24h_growth,
     }
     columns, labels = [], {}

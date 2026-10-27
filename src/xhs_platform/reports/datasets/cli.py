@@ -32,7 +32,7 @@ def run_export(kind, *, ids_file=None, out=None, **options):
                 options[key] = list(options.get(key) or []) + ids.get(key, [])
         request = ExportRequest(dataset_type=kind, **options)
         # Reject unavailable full mode before connecting to any DB or writing a file.
-        monitor = installed_adapter() if request.mode == "full" and request.input_file is None else None
+        monitor = installed_adapter() if request.mode == "full" and request.input_file is None and request.stage!='published' else None
         if request.input_file is not None:
             bundle = read_file(request)
         else:
@@ -70,6 +70,7 @@ def register(kind):
         history_days: int = 30, as_of: str | None = None, limit: int = 1000,
         related_limit: int = 20000, max_bytes: int = 100 * 1024 * 1024,
         allow_partial: bool = False, mode: str = "full", format: str = "json",
+        stage: str = 'candidate', dataset_id: str | None = None,
         out: Path | None = None, output: str = "json",
     ):
         if output != "json":
@@ -81,7 +82,8 @@ def register(kind):
             sales_min=sales_min, price_max=price_max, discovered_from=discovered_from,
             discovered_to=discovered_to, history_from=history_from, history_to=history_to,
             history_days=history_days, as_of=as_of, limit=limit, related_limit=related_limit,
-            max_bytes=max_bytes, allow_partial=allow_partial, mode=mode, format=format, out=out)
+            max_bytes=max_bytes, allow_partial=allow_partial, mode=mode, format=format, out=out,
+            stage=stage,dataset_id=dataset_id)
     app.command(name=kind)(export)
 
 

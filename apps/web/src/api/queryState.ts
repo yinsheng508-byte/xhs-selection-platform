@@ -27,6 +27,7 @@ export function parseQueryState(raw: Record<string, unknown>): QueryState {
     else if (key === 'sort_direction' && ['asc', 'desc'].includes(value)) result[key] = value
     else if (key === 'view' && value==='failed') result[key]='favorites'
     else if (key === 'view' && views.has(value)) result[key] = value
+    else if (key === 'activity_scope' && ['recent','historical'].includes(value)) result[key]=value
     else if (key === 'category' && (value==='none'||/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value))) result[key]=value
     else if (key === 'monitor_status' && ['active','paused','unavailable','removed','collected'].includes(value)) result[key]=value
     else if (decimals.has(key) && boundedDecimal(value)) result[key]=value

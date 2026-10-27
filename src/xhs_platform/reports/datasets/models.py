@@ -16,6 +16,8 @@ SECTIONS = (
 
 
 class ExportRequest(Contract):
+    stage: Literal['candidate','published'] = 'candidate'
+    dataset_id: UUID | None = None
     dataset_type: DatasetType
     direction: Identity | None = None
     input_file: Path | None = None
@@ -43,6 +45,10 @@ class ExportRequest(Contract):
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if self.stage=='published' and (not self.dataset_id or self.input_file or self.mode!='full'):
+            raise ValueError('Published export requires an actual dataset_id and full database mode')
+        if self.stage!='published' and self.dataset_id:
+            raise ValueError('dataset_id is only valid for published exports')
         if self.dataset_type == "research-context" and not self.direction:
             raise ValueError("Research requires a direction")
         # An unmatched research direction produces empty internal context, not the entire catalog.

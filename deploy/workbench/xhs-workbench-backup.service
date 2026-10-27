@@ -1,0 +1,8 @@
+[Unit]
+Description=XHS workbench joint backup
+After=docker.service
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+ExecStart=/usr/bin/python3 /opt/xhs-workbench/backup.py

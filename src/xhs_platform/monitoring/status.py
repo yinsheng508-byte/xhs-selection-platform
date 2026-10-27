@@ -21,8 +21,8 @@ from xhs_platform.monitoring.schema import (
 )
 
 
-def collect_status(engine, *, access_state=None, identities=None):
-    with engine.connect() as c, c.begin():
+def collect_status(engine, *, access_state=None, identities=None, include_business=False):
+    with engine.connect().execution_options(isolation_level='REPEATABLE READ') as c, c.begin():
         c.execute(text("SET TRANSACTION READ ONLY"))
         now = c.scalar(select(func.clock_timestamp()))
         slot = latest_slot(now)
@@ -158,6 +158,8 @@ def collect_status(engine, *, access_state=None, identities=None):
                 "status": run["status"], "slot": run["slot"],
                 "purpose": run["purpose"] or ("daily" if run["slot"] else "manual"),
                 "planned": run["planned"] or 0})
+        from xhs_platform.workbench.operations import snapshot
+        if include_business:result['business']=json.loads(json.dumps(snapshot(c),default=str))
         if result["queue"].get("paused", {}).get("shards", 0):
             result["alerts"].append("MONITOR_SHARDS_PAUSED")
         if result["queue"].get("failed", {}).get("shards", 0):
@@ -186,7 +188,7 @@ def write_status(path, value):
     temporary = path.with_name(path.name + "." + uuid4().hex + ".tmp")
     fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as out:
-        json.dump(value, out, ensure_ascii=False, default=str)
+        json.dump({"source_revision":os.environ.get("XHS_RELEASE_SHA","unknown"),**value}, out, ensure_ascii=False, default=str)
     os.replace(temporary, path)
 
 

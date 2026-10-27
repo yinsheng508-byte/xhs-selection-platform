@@ -53,37 +53,45 @@ class AccessState:
         os.replace(temp, self.path)
 
     def cooldown_461(self, incident):
-        """Allow three cold recoveries until twenty distinct facts prove stability.
+        """Soft-risk cooldown with growing backoff and unlimited retries.
 
-        The header callback and persisted result share one attempt/incident.
-        Repeated notification must not consume another recovery or extend it.
-        Existing hard restrictions are never softened by this helper.
+        A 461 / session-restricted signal is a soft block (cold-start or
+        session aging), not a permanent ban. It must cool down and retry —
+        never write ``blocked=True`` — otherwise a single aged session parks
+        the whole collection forever. Twenty distinct successful facts reset
+        the recovery counter.
         """
+        return self.cooldown_soft_risk("MONITOR_ACCESS_BLOCKED", incident, (60, 120, 300, 600, 1200))
+
+    def cooldown_soft_risk(self, code, incident, backoff=(60, 120, 300, 600, 1200)):
         value = self.read()
-        previous = value.get("http_461", {})
+        previous = value.get("soft_risk", {})
         if previous.get("incident") == incident or value.get("blocked"):
             return value
         count = previous.get("recoveries", 0) + 1
+        wait = backoff[min(count - 1, len(backoff) - 1)]
         now = datetime.now(UTC)
         value = {
-            "code": "MONITOR_ACCESS_BLOCKED", "updated_at": now.isoformat(),
-            "blocked": count > 3,
-            "retry_at": (now + timedelta(seconds=30)).isoformat() if count <= 3 else None,
-            "http_461": {"incident": incident, "recoveries": count, "successes": 0},
+            "code": code, "updated_at": now.isoformat(),
+            "blocked": False,
+            "retry_at": (now + timedelta(seconds=wait)).isoformat(),
+            "soft_risk": {"incident": incident, "recoveries": count, "successes": 0},
         }
         self._save(value)
         return value
 
-    def recovered_fact(self, observation):
+    def recovered_fact(self, observation, *, object_key=None):
         value = self.read()
-        recovery = value.get("http_461")
+        recovery = value.get("soft_risk") or value.get("http_461")
         if (not recovery or self.outcome()
-                or observation in recovery.get("observations", [])):
+                or (object_key or observation) in recovery.get("objects", [])):
             return
+        recovery.setdefault("objects", []).append(object_key or observation)
         recovery.setdefault("observations", []).append(observation)
-        recovery["successes"] = len(recovery["observations"])
+        recovery["successes"] = len(recovery["objects"])
         if recovery["successes"] >= 20:
-            del value["http_461"]
+            value.pop("soft_risk", None)
+            value.pop("http_461", None)
         self._save(value)
 
     def outcome(self):

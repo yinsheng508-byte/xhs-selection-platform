@@ -79,3 +79,16 @@ favorites = Table(
     dt("created_at", True, nullable=False),
     CheckConstraint("target_type IN ('goods','shop')"),
 )
+
+catalog_visibility = Table(
+    "workbench_catalog_visibility", metadata,
+    c("target_type", primary_key=True),
+    c("platform_id", primary_key=True),
+    c("status", nullable=False, server_default="shared"),
+    c("reason"),
+    dt("updated_at", True, nullable=False),
+    CheckConstraint("target_type IN ('goods','shop')"),
+    CheckConstraint("status IN ('shared','pending','withdrawn')"),
+)
+Index('ix_catalog_visibility_denied',catalog_visibility.c.target_type,catalog_visibility.c.platform_id,
+    postgresql_where=catalog_visibility.c.status!='shared')

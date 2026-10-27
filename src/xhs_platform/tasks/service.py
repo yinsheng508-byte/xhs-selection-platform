@@ -345,6 +345,10 @@ def claim(conn, agent_id, capability, slot, ttl=60, task_types=None, task_id=Non
         prefer_manual = previous is None or previous.get("slot") is not None
         manual = tasks.c.request_json["slot"].astext.is_(None)
         ordering.insert(0, case((manual if prefer_manual else ~manual, 0), else_=1))
+        if previous and previous.get('kind') in ('goods','shop'):
+            # Within the preferred queue class, alternate product/shop slices as
+            # well; an old large product task cannot postpone every shop for hours.
+            ordering.insert(1,case((tasks.c.request_json['kind'].astext!=previous['kind'],0),else_=1))
     task = (
         conn.execute(
             select(tasks)
@@ -503,11 +507,10 @@ def shard_action(conn, shard_id, agent_id, token, action, operation_key, payload
             elif error["category"] == "risk":
                 cold_recovery = (
                     task["task_type"].startswith("monitor_")
-                    and error["code"] == "MONITOR_ACCESS_BLOCKED"
-                    and payload.get("monitor_http_status") == 461
+                    and error["code"] in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED")
                     and payload.get("monitor_http_461_recovery") is True
                     and type(payload.get("monitor_recovery_attempt")) is int
-                    and 1 <= payload["monitor_recovery_attempt"] <= 3
+                    and payload["monitor_recovery_attempt"] >= 1
                 )
                 values["status"] = (
                     "retry_wait"

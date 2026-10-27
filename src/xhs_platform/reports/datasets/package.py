@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -36,6 +36,8 @@ def serializable(value):
         return [serializable(v) for v in value]
     if isinstance(value, datetime):
         return value.astimezone(UTC).isoformat()
+    if isinstance(value,date):
+        return value.isoformat()
     if isinstance(value, (Decimal, UUID)):
         return str(value)
     # DB quantities/identities remain lossless text; manifest counts are written separately.
@@ -208,6 +210,7 @@ def write_package(bundle, request: ExportRequest, output_root: Path):
                   for name, (content, count) in sorted(files.items())],
     }
     manifest.update(export_scope=data.get("export_scope", "catalog-diagnostic"),
+                    stage=data.get('stage','candidate'),dataset_id=data.get('dataset_id'),
                     coverage_complete=data.get("coverage_complete", not data["coverage_gaps"]),
                     source_file=data.get("source_file"))
     manifest_bytes = json_bytes(manifest)
@@ -275,8 +278,12 @@ def verify_package(root: Path):
                     "requested_time_range", "actual_time_ranges", "versions"):
             if manifest[key] != data[key]:
                 raise ValueError
-        if data["coverage_gaps"] and data["complete"] and data.get("export_scope") not in ("user-file", "monitor"):
+        if data["coverage_gaps"] and data["complete"] and data.get("export_scope") not in ("user-file", "monitor",'published-edition'):
             raise ValueError
+        if data.get('export_scope')=='published-edition':
+            if (data.get('stage')!='published' or str(UUID(data['dataset_id']))!=manifest.get('dataset_id')
+                    or manifest.get('stage')!='published' or data['filters'].get('dataset_id')!=data['dataset_id']):
+                raise ValueError
         if data.get("export_scope") == "user-file" and (
                 manifest.get("source_file") != data["source_file"] or data["complete"] == data["truncated"]):
             raise ValueError

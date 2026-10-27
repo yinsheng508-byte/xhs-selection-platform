@@ -50,6 +50,8 @@ def detail(conn, kind, platform_id):
         if kind == "goods" and item["image_status"] == "saved"
         else None
     )
+    if conn.info.get('display_dataset'):
+        if item.get('cover_url'):item['cover_url']+='?dataset_id='+str(conn.info['display_dataset']['id'])
     linked = None
     if kind == "goods" and item["seller_id"]:
         table = visible_base(conn, "shop", [item["seller_id"]])
@@ -61,7 +63,9 @@ def detail(conn, kind, platform_id):
             )
             is not None
         )
+    from xhs_platform.display.service import metadata
     return {
+        **metadata(conn),
         "item": monitor_links(kind, item),
         "linked_shop_monitored": linked,
         "queried_at": datetime.now(UTC),
@@ -89,12 +93,13 @@ def observations(conn, kind, platform_id, query):
         query.model_copy(update={'cursor':inner}),f"{kind}:{platform_id}:observations:{version}:{cutoff}")
     for key in ('next_cursor','prev_cursor'):
         if page[key]:page[key]=base64.urlsafe_b64encode(json.dumps({'v':2,'cutoff':cutoff,'version':version,'cursor':page[key]}).encode()).decode()
+    page.update(dataset_id=None,stage='audit',data_cutoff=None,published_at=None,state_as_of=datetime.now(UTC))
     return page
 
 
 def sources(conn, kind, platform_id, query):
     require_target(conn, kind, platform_id)
-    personal = context(conn) is not None
+    personal = context(conn) is not None and context(conn)["account"]["role"] != "operator"
     conn = target_connection(conn, kind, platform_id)
     table = (
         select(
@@ -115,13 +120,9 @@ def sources(conn, kind, platform_id, query):
         )
         .subquery("sources")
     )
-    return paged(
-        conn,
-        select(table),
-        [(table.c.hit_at, False), (table.c.id, False)],
-        query,
-        f"{kind}:{platform_id}:sources",
-    )
+    result=paged(conn,select(table),[(table.c.hit_at,False),(table.c.id,False)],query,f'{kind}:{platform_id}:sources')
+    result.update(dataset_id=None,stage='audit',data_cutoff=None,published_at=None,state_as_of=datetime.now(UTC),source_access='restricted' if personal else 'allowed')
+    return result
 
 
 def related_goods(conn, seller_id, query):

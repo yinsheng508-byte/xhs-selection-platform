@@ -1,6 +1,7 @@
 """Existing Core catalog only. No speculative monitoring schema or platform fetching."""
 
 import re
+import os
 import subprocess
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +26,8 @@ from xhs_platform.reports.datasets.quality import attach_quality
 
 
 def source_sha():
+    release=os.environ.get('XHS_RELEASE_SHA','')
+    if re.fullmatch(r'[0-9a-f]{40}',release):return release
     root = Path(__file__).resolve().parents[4]
     try:
         return subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"],
@@ -62,6 +65,9 @@ class Queries:
 
 
 def read_catalog(conn, request: ExportRequest, cutoff, evidence_root: Path | None = None, monitor=None):
+    if request.stage=='published':
+        from .published import read_published
+        return read_published(conn,request)
     from xhs_platform.reports.runs.contracts import skill_identity
     if request.mode == "full" and monitor is None:
         raise CoreError("DEPENDENCY_NOT_READY", "conflict",

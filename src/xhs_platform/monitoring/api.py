@@ -39,7 +39,7 @@ def preview_endpoint(body: PreviewRequest, conn=CONNECTION):
 
 class CommitRequest(PreviewRequest):
     preview_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    include_shops: bool = False
+    include_shops: bool = True
     add_reason: str | None = Field(default=None, max_length=1000)
 
 

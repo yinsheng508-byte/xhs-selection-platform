@@ -60,6 +60,8 @@ def enroll(conn, ids, *, batch, known_sellers=None):
                 .values(seller_id=seller)
             )
             add_target(conn, "shop", seller, add_source="server_catalog", source_goods_id=pid)
+        from xhs_platform.monitoring.enrollment import associate_shop
+        associate_shop(conn,pid,at=at)
     return create_manual(conn, kind="goods", idempotency_key="catalog:" + batch, target_ids=ids)
 
 

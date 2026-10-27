@@ -119,7 +119,7 @@ async def fetch_cover(client: httpx.AsyncClient, goods_id: str, url: str, data_r
     width, height = dimensions(data, mime)
     if not (0 < width <= MAX_DIMENSION and 0 < height <= MAX_DIMENSION):
         raise CoreError("MONITOR_COVER_INVALID_IMAGE", "validation")
-    name = hashlib.sha256(goods_id.encode()).hexdigest()[:24]
+    name = hashlib.sha256(goods_id.encode()).hexdigest()[:24]+"-"+hashlib.sha256(data).hexdigest()
     relative = Path("monitored-images") / name / f"cover.{extension}"
     target = data_root / relative
     target.parent.mkdir(parents=True, exist_ok=True)

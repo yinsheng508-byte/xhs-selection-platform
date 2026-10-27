@@ -16,6 +16,33 @@ TASK_TYPES = {"goods": "monitor_goods_run", "shop": "monitor_shops_run"}
 SHARD_SIZE = 100
 
 
+def needs_initial(conn, kind, ids, at):
+    """Bulk reuse for operator enrollment, serialized with submit/daily planning."""
+    if not ids:
+        return []
+    from xhs_platform.monitoring.observations import TABLES as OBS
+    from xhs_platform.db.catalog_schema import shops
+    obs = OBS[kind]
+    floor = latest_slot(at)
+    query = select(obs.c[KEYS[kind]]).where(
+        obs.c[KEYS[kind]] == any_(cast(ids, ARRAY(obs.c[KEYS[kind]].type))),
+        obs.c.origin == "native_monitor", obs.c.fetch_status.in_(("success", "partial_success")),
+        obs.c.sales_value.is_not(None), obs.c.producer_observed_at >= floor,
+        obs.c.producer_observed_at <= at)
+    if kind == "shop":
+        from xhs_platform.monitoring.versions import active_version
+        if active_version().startswith('monitor-growth-v3'):
+            query=query.where(obs.c.sales_precision=='exact',obs.c.fans_value.is_not(None),obs.c.parser_version.like('shop-ssr-v%'))
+        else:
+            query = query.join(shops, shops.c.seller_id == obs.c.seller_id).where(
+                obs.c.sales_precision == "exact", shops.c.current_fans.is_not(None), shops.c.fans_observed_at >= floor)
+    blocked = set(conn.scalars(query))
+    for target_ids in conn.scalars(select(tasks.c.request_json["target_ids"]).where(
+        tasks.c.task_type == TASK_TYPES[kind], tasks.c.status.not_in(("completed", "partial_completed", "failed", "cancelled")))):
+        blocked.update(target_ids or [])
+    return sorted(set(ids) - blocked)
+
+
 def latest_slot(at: datetime) -> datetime:
     if at.tzinfo is None:
         raise CoreError("INVALID_PAYLOAD", "validation", message="at must include timezone")
@@ -32,10 +59,11 @@ def _schedule_next(slot: datetime) -> datetime:
     )
 
 
-def _plan(conn, kind: str, *, slot: datetime | None, key: str, at: datetime, ids=None):
+def _plan(conn, kind: str, *, slot: datetime | None, key: str, at: datetime, ids=None, gap=False):
     if kind not in TABLES:
         raise CoreError("INVALID_PAYLOAD", "validation")
     table, platform_key = TABLES[kind], KEYS[kind]
+    conn.execute(select(func.pg_advisory_xact_lock(func.hashtext("monitor-enrollment"))))
     conn.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
     existing = conn.execute(select(tasks).where(tasks.c.idempotency_key == key)).mappings().first()
     if existing is not None:
@@ -53,7 +81,7 @@ def _plan(conn, kind: str, *, slot: datetime | None, key: str, at: datetime, ids
             "already_planned": True,
         }
     conditions = [table.c.status == "active"]
-    if slot is not None:
+    if slot is not None and not gap:
         conditions.append(table.c.next_scheduled_slot <= slot)
     if ids is not None:
         if not ids:
@@ -68,6 +96,13 @@ def _plan(conn, kind: str, *, slot: datetime | None, key: str, at: datetime, ids
         ).mappings()
     )
     selected = [row for row in rows if row["next_retry_at"] is None or row["next_retry_at"] <= at]
+    if kind=='goods' and selected:
+        from xhs_platform.db.catalog_schema import goods
+        sellers=dict(conn.execute(select(goods.c.goods_id,goods.c.seller_id).where(
+            goods.c.goods_id==any_(cast([r[platform_key] for r in selected],ARRAY(goods.c.goods_id.type))))).all())
+        selected.sort(key=lambda r:(sellers.get(r[platform_key]) or '~',r[platform_key]))
+    elif kind=='shop':
+        selected.sort(key=lambda r:r[platform_key])
     cooled = len(rows) - len(selected)
     target_ids = [row[platform_key] for row in selected]
     items = {
@@ -127,6 +162,15 @@ def create_due(conn, *, kind: str, at: datetime | None = None):
         if ids:
             suffix = hashlib.sha256('\n'.join(sorted(ids)).encode()).hexdigest()[:24]
             return _plan(conn, kind, slot=slot, key=key+':supplement:'+suffix, at=at, ids=ids)
+        parent_status = conn.scalar(select(tasks.c.status).where(tasks.c.id == plan["task_id"]))
+        if parent_status in ("completed", "partial_completed", "failed"):
+            # A planned next slot is not evidence that today's objects succeeded.
+            original = conn.scalar(select(tasks.c.request_json).where(tasks.c.id == plan["task_id"]))["target_ids"]
+            missing = needs_initial(conn, kind, original, at)
+            if missing:
+                suffix = hashlib.sha256('\n'.join(missing).encode()).hexdigest()[:24]
+                return _plan(conn, kind, slot=slot, key=key+':gap:'+suffix,
+                             at=at, ids=missing, gap=True)
     return plan
 
 

@@ -33,6 +33,10 @@ def cover_response(conn, goods_id, data_root: Path):
         .mappings()
         .first()
     )
+    if conn.info.get('display_dataset'):
+        from xhs_platform.display.schema import items
+        payload=conn.scalar(select(items.c.payload).where(items.c.dataset_id==conn.info['display_dataset']['id'],items.c.target_type=='goods',items.c.platform_id==goods_id))
+        image={'local_path':payload.get('cover_path'),'sha256':payload.get('cover_sha256')} if payload else None
     if not image or not image["local_path"]:
         raise HTTPException(404, "Cover unavailable")
     root = (data_root / "monitored-images").resolve()
@@ -59,6 +63,6 @@ def cover_response(conn, goods_id, data_root: Path):
         headers={
             "X-Content-Type-Options": "nosniff",
             "ETag": f'"{image["sha256"]}"',
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "private, no-cache, must-revalidate",
         },
     )

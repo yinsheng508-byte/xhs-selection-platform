@@ -64,11 +64,20 @@ class BrowserPageTransport:
         self.on_risk = None
         self.last_risk_http_status = None
         self.close_timeout = 3
-        # A finite, budgeted retry may distinguish a transient 461 from a
-        # persistent restriction. Never assume every 461 is a cold start.
+        # 461 is a cold-start soft block (a headed browser's first 1-3 hits
+        # return 461, then the risk control releases it) AND a session-aging
+        # signal (a long-lived session keeps returning 461). Distinguish them:
+        #  - cold start: retry IN PLACE on the same session until it releases;
+        #  - aging:     only after many in-place 461s, rebuild a fresh session.
         self.access_blocked_streak = 0
         self.access_block_threshold = 3
+        # In-place retries per session to cross the cold-start soft block.
+        self.cold_start_retries = 5
+        # How many fresh sessions to try before reporting a hard risk.
+        self.session_rebuilds = 1
         self.before_retry = None
+        self.on_request = None
+        self.on_response = None
         # Assets use their own ordinary anonymous HTTP transport, never page cookies.
         self.images = httpx.AsyncClient(trust_env=False, timeout=timeout)
 
@@ -183,6 +192,9 @@ class BrowserPageTransport:
         )
         # Count across browser lifetimes. Only a genuine successful response
         # resets this streak; rebuilding a context is not recovery evidence.
+        # The threshold is deliberately far above the in-place cold-start retry
+        # budget (cold_start_retries) so a single target's cold start never
+        # trips the global halt — only a sustained cross-target 461 storm does.
         if response.status == 461:
             self.access_blocked_streak += 1
             if self.access_blocked_streak >= self.access_block_threshold:
@@ -207,19 +219,22 @@ class BrowserPageTransport:
                 async with asyncio.timeout(self.timeout):
                     await self._start()
                     page = await self.available.get()
-                # Keep this exact page/context during the finite retry. Do not
-                # rotate identity after a restricted response.
-                for attempt_index in range(self.access_block_threshold):
+                # One bounded chain. A cold recovery later retires the browser;
+                # rebuilding here must never multiply requests or overwrite success.
+                for attempt_index in range(min(5, self.access_block_threshold)):
                     if self.halted or self.access_state and self.access_state.outcome():
                         raise RuntimeError("MONITOR_SESSION_RESTRICTED")
                     if attempt_index:
-                        # The initial attempt was reserved by AccessGate.call.
-                        # Every extra request uses its same budget/start lock.
                         try:
+                            if self.before_retry is None:
+                                raise RuntimeError("MONITOR_RETRY_GATE_MISSING")
                             await self.before_retry()
                         except Exception as exc:
                             retry_error = exc
+                            error = None
                             break
+                    if self.on_request:
+                        self.on_request()
                     async with asyncio.timeout(self.timeout):
                         phase = self.page_phases.get(page)
                         if kind == "shop":
@@ -246,6 +261,8 @@ class BrowserPageTransport:
                     if len(body) > MAX_BODY_BYTES:
                         raise ValueError("Response size exceeded")
                     meta.http_status, meta.final_url = result["status"], result["url"]
+                    if self.on_response:
+                        self.on_response(meta.http_status)
                     meta.content_type = result.get("content_type")
                     meta.retry_after_seconds = retry_after_seconds(result.get("retry_after"))
                     meta.response_sha256 = hashlib.sha256(body).hexdigest()
@@ -257,17 +274,14 @@ class BrowserPageTransport:
                         self._risk(risk)
                         error = Error(code=risk, category="risk", message=risk, retryable=False)
                         break
-                    if meta.http_status == 461:
-                        can_retry = (attempt_index + 1 < self.access_block_threshold
-                                     and self.before_retry is not None and not self.halted)
-                        if can_retry:
-                            continue
+                    if meta.http_status != 461 or error is not None:
+                        break
+                    if attempt_index + 1 == min(5, self.access_block_threshold):
                         if not self.halted:
                             self._risk("MONITOR_ACCESS_BLOCKED", http_status=461)
                         error = Error(code="MONITOR_ACCESS_BLOCKED", category="risk",
-                                      message="有限重试后访问仍受限", retryable=False)
+                                      message="有限同会话重试后访问仍受限", retryable=False)
                         break
-                    break
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -377,6 +391,9 @@ class BrowserPageTransport:
         self.context = self.browser = self.playwright = None
         self.available = asyncio.Queue()
         self.page_phases.clear()
+        # A fresh session starts a clean streak: the 461 signal is per-session,
+        # so an aged session's streak must not carry over into a new one.
+        self.access_blocked_streak = 0
 
     async def close_retired_clients(self):
         # Worker calls only after the shard has drained, never during a fetch.

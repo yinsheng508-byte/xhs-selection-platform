@@ -51,6 +51,20 @@ def ranking_select(name):
         raise CoreError("INVALID_PAYLOAD", "validation")
     kind = KINDS[name]
     low_fan = name == "low-fan-high-sales"
+    if active_version().startswith('monitor-growth-v3'):
+        from xhs_platform.web_query.monitor_list import monitor_base
+        from sqlalchemy import BigInteger,DateTime,cast
+        b=monitor_base(kind)
+        latest=select(b,b.c.current_sales.label('current_value'),
+            cast(b.c.metric_context['metric_id'].astext,BigInteger).label('metric_id'),
+            cast(b.c.metric_context['calculated_at'].astext,DateTime(timezone=True)).label('calculated_at'),
+            b.c.current_price.label('price'),b.c.current_fans.label('fans'),b.c.sales_text.label('current_sales_text')).where(
+                b.c.monitor_status=='active',b.c.metric_context['current_qualified'].astext=='true',
+                b.c.estimated_24h_growth.is_not(None))
+        if low_fan:latest=latest.where(b.c.estimated_24h_growth>0,b.c.current_sales>=100,
+            b.c.current_fans<LOW_FAN_LIMIT,b.c.metric_context['fans_qualified'].astext=='true')
+        latest=latest.subquery('eligible_latest_metric')
+        return select(latest),latest
     obs = goods_monitor_observations if kind == "goods" else shop_monitor_observations
     target = goods_monitor_targets if kind == "goods" else shop_monitor_targets
     key = "goods_id" if kind == "goods" else "seller_id"

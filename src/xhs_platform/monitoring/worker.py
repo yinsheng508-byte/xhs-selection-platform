@@ -7,6 +7,7 @@ import os
 import random
 import signal
 import socket
+from contextvars import ContextVar
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
@@ -36,6 +37,8 @@ from xhs_platform.monitoring.schema import (
 from xhs_platform.tasks import service
 from xhs_platform.workbench import enrichment
 from xhs_platform.workbench.service import reconcile
+
+_request_target = ContextVar("monitor_request_target", default=None)
 
 
 class MonitorStopping(Exception):
@@ -68,14 +71,18 @@ class AccessGate:
         self.halted = False
         self.assets_halted = False
         self.access_state = None
+        self.deadline = None
 
     def stopped(self):
-        return (self.halted or self.stop_event and self.stop_event.is_set()
+        return (self.halted or self.deadline is not None and monotonic() >= self.deadline
+                or self.stop_event and self.stop_event.is_set()
                 or self.access_state and self.access_state.outcome())
 
     def reserve(self):
         with self.engine.begin() as conn:
             at = conn.scalar(select(func.clock_timestamp()))
+            local = at.astimezone(ZoneInfo("Asia/Shanghai"))
+            day_start = datetime.combine(local.date(), time(), ZoneInfo("Asia/Shanghai"))
             if self.daily_limit is not None:
                 local = at.astimezone(ZoneInfo("Asia/Shanghai"))
                 day_start = datetime.combine(local.date(), time(), ZoneInfo("Asia/Shanghai"))
@@ -102,6 +109,19 @@ class AccessGate:
                 raise BudgetExhausted(window + timedelta(hours=1))
             if self.round_remaining < 1:
                 raise BudgetExhausted(at, "MONITOR_ROUND_YIELD")
+            target = _request_target.get()
+            if target:
+                from xhs_platform.db.catalog_schema import operation_audits as audits
+
+                key = f"{local.date()}:{target[0]}:{target[1]}"
+                conn.execute(select(func.pg_advisory_xact_lock(func.hashtext("monitor-target:" + key))))
+                used = conn.scalar(select(func.count()).select_from(audits).where(
+                    audits.c.operation_type == "monitor_target_request_reserved", audits.c.target_ref == key))
+                if used >= 20:
+                    raise BudgetExhausted(day_start + timedelta(days=1), "MONITOR_TARGET_BUDGET_EXHAUSTED")
+                conn.execute(insert(audits).values(operation_type="monitor_target_request_reserved",
+                    actor_type="system", target_type=target[0], target_ref=key,
+                    summary="{}", affected_rows=1, result="success"))
             conn.execute(
                 update(monitor_access_budget)
                 .where(monitor_access_budget.c.id == budget["id"])
@@ -109,15 +129,36 @@ class AccessGate:
             )
             self.round_remaining -= 1
 
+    def request_event(self, phase, http_status=None):
+        """Application dispatch/response counts, distinct from conservative reservations."""
+        target = _request_target.get()
+        if not target or self.engine is None:
+            return
+        from xhs_platform.db.catalog_schema import operation_audits as audits
+
+        with self.engine.begin() as conn:
+            conn.execute(insert(audits).values(operation_type="monitor_http_" + phase,
+                actor_type="system", target_type=target[0], target_ref=target[1],
+                summary=json.dumps({"http_status": http_status}), affected_rows=1, result="success"))
+
     async def request_start(self):
-        """Reserve and pace one actual request, including a transport retry."""
+        """Reserve and pace one actual request, including a transport retry.
+
+        The budget reservation stays inside ``start_lock`` (its DB writes are
+        already serialized by advisory locks, but the lock also avoids
+        cross-coroutine contention on the budget row). The pacing sleep is kept
+        *outside* the lock so concurrent transports pace in parallel instead of
+        serializing behind a single jitter wait — this is what lets
+        ``max_inflight > 1`` actually overlap without removing the per-request
+        inter-request delay that keeps the access rhythm conservative.
+        """
         if self.stopped():
             raise MonitorStopping()
         async with self.start_lock:
             if self.stopped():
                 raise MonitorStopping()
             self.reserve()
-            await asyncio.sleep(random.uniform(*self.jitter))
+        await asyncio.sleep(random.uniform(*self.jitter))
         if self.stopped():
             raise MonitorStopping()
 
@@ -139,7 +180,7 @@ def defer_budget(conn, leased, agent_id, retry_at, code="MONITOR_BUDGET_EXHAUSTE
     remaining = set(shard["payload_json"]["target_ids"]) - set(
         shard["checkpoint_json"].get("confirmed_ids", [])
     )
-    if remaining and code != "MONITOR_WORKER_STOPPED":
+    if remaining and code not in ("MONITOR_WORKER_STOPPED", "MONITOR_QUANTUM_YIELD"):
         conn.execute(
             update(target_table)
             .where(target_table.c[key].in_(remaining))
@@ -214,18 +255,24 @@ async def _cover_if_needed(engine, client, gate, goods_id, url, data_root):
 
 async def process_shard(engine, client, gate, leased, agent_id, data_root, access_state=None):
     gate.access_state = access_state
+    gate.deadline = monotonic() + 60
     shard_id, token, attempt_id = leased["id"], leased["lease_token"], leased["attempt_id"]
     kind = leased["payload_json"]["target_type"]
     fetch = fetch_goods if kind == "goods" else fetch_shop
     parse = parse_goods if kind == "goods" else parse_shop
     from xhs_platform.monitoring.journal import ResponseJournal
     journal = ResponseJournal(data_root / "monitor" / "responses")
+    network_targets = set()
 
     def notice_risk(code):
         gate.halted = True
         if access_state:
-            if code == "MONITOR_ACCESS_BLOCKED" and getattr(client, "last_risk_http_status", None) == 461:
-                access_state.cooldown_461(str(attempt_id))
+            if code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED"):
+                # Soft risk: cold-start / session-aging 461. Cool down + rebuild
+                # a fresh session, never write a permanent block.
+                access_state.cooldown_soft_risk(
+                    code, str(attempt_id), (60, 120, 300, 600, 1200)
+                )
             else:
                 access_state.write(code, seconds=1800 if code == "RATE_LIMITED" else None)
 
@@ -233,6 +280,9 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
         client.on_risk = notice_risk
     if hasattr(client, "before_retry"):
         client.before_retry = gate.request_start
+    if hasattr(client, "on_request"):
+        client.on_request = lambda: gate.request_event("dispatched")
+        client.on_response = lambda status: gate.request_event("response", status)
     with engine.begin() as conn:
         service.shard_action(conn, shard_id, agent_id, token, "start", f"start-{attempt_id}")
     targets = list(leased["remaining_ids"])
@@ -241,6 +291,11 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
         with engine.connect() as conn:
             pending_images = conn.scalars(select(goods_images.c.goods_id).where(goods_images.c.goods_id.in_(leased["payload_json"]["target_ids"]), goods_images.c.download_status.in_(["pending", "failed"])))
             targets = list(dict.fromkeys(targets + list(pending_images)))
+    # Batch ceiling. A larger per-shard batch amortizes the fixed claim/renew/
+    # reconcile cost across more fetches; shards hold ~100 targets each and the
+    # lease is renewed after every fetch, so a 50-target batch stays well inside
+    # the 60s lease window while cutting shard-switch idle time ~5x (10 -> 50).
+    targets = targets[:max(50, gate.max_inflight * 4)]
     async def inspect(target_id):
         target_table = goods_monitor_targets if kind == "goods" else shop_monitor_targets
         key = "goods_id" if kind == "goods" else "seller_id"
@@ -266,19 +321,28 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
             try:
                 response = journal.get(leased["task_id"], attempt_id, kind, target_id)
             except (OSError, ValueError, RuntimeError):
-                notice_risk("MONITOR_RESPONSE_JOURNAL_UNAVAILABLE")
-                raise MonitorStopping() from None
+                # A stale/corrupt receipt is a per-target problem, not a shared
+                # session failure. Quarantine it (preserving evidence for offline
+                # reconciliation) and re-fetch this target instead of halting the
+                # whole shard.
+                journal.quarantine(leased["task_id"], kind, target_id)
+                response = None
             if response is None:
                 async def capture():
                     try:
                         with journal.reservation():
                             response = await fetch(client, target_id)
+                            network_targets.add(target_id)
                             journal.put(leased["task_id"], attempt_id, response)
                             return response
                     except (OSError, RuntimeError):
                         notice_risk("MONITOR_RESPONSE_JOURNAL_UNAVAILABLE")
                         raise MonitorStopping() from None
-                response = await gate.call(capture)
+                request_token = _request_target.set((kind, target_id))
+                try:
+                    response = await gate.call(capture)
+                finally:
+                    _request_target.reset(request_token)
         except IdentityUnavailable as exc:
             from xhs_platform.contracts.core import Error
             from xhs_platform.monitoring.models import FetchMetadata, FetchResponse
@@ -332,8 +396,8 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
                 observation_id = record_result(conn, result, shard_id=shard_id, agent_id=agent_id,
                               token=token, attempt_id=attempt_id, body=response.body,
                               evidence_root=data_root)
-            if access_state and result.status in ("success", "partial_success"):
-                access_state.recovered_fact(f"{kind}:{observation_id}")
+            if access_state and target_id in network_targets and result.status in ("success", "partial_success"):
+                access_state.recovered_fact(f"{kind}:{observation_id}", object_key=f"{kind}:{target_id}")
             journal.ack(leased["task_id"], kind, target_id)
             from xhs_platform.monitoring.growth_jobs import process_pending
             process_pending(engine,data_root,limit=10,reference=(kind,observation_id))
@@ -346,9 +410,10 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
                 risk_metadata = result.fetch_metadata
                 limited = risk.code in ('RATE_LIMITED','MONITOR_RATE_LIMITED')
                 if access_state:
-                    if (risk.code == "MONITOR_ACCESS_BLOCKED" and risk_metadata.http_status == 461
-                            and hasattr(client, "last_risk_http_status")):
-                        access_state.cooldown_461(str(attempt_id))
+                    if risk.code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED") and hasattr(client, "fetch_target"):
+                        access_state.cooldown_soft_risk(
+                            risk.code, str(attempt_id), (60, 120, 300, 600, 1200)
+                        )
                     else:
                         access_state.write(risk.code, seconds=(risk_metadata.retry_after_seconds or 1800) if limited else None)
                 break
@@ -390,11 +455,10 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
     if risk or retry:
         error = risk or retry
         recovery = access_state.read() if access_state else {}
-        http_461 = (risk is not None and risk_metadata.http_status == 461
-                    and error.code == "MONITOR_ACCESS_BLOCKED"
-                    and hasattr(client, "last_risk_http_status"))
-        cold_recovery = (http_461 and not recovery.get("blocked", True)
-                         and recovery.get("http_461", {}).get("incident") == str(attempt_id))
+        soft_risk = (hasattr(client, "fetch_target") and risk is not None
+                     and error.code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED"))
+        cold_recovery = (soft_risk and not recovery.get("blocked", True)
+                         and recovery.get("soft_risk", {}).get("incident") == str(attempt_id))
         retry_after = (max(1, int((datetime.fromisoformat(recovery["retry_at"])
                        - datetime.now(UTC)).total_seconds()) + 1) if cold_recovery
                        else risk_metadata.retry_after_seconds if risk_metadata else None)
@@ -404,23 +468,32 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
                                           "monitor_retry_after_seconds": retry_after,
                                           "monitor_http_status": risk_metadata.http_status if risk_metadata else None,
                                           "monitor_http_461_recovery": cold_recovery,
-                                          "monitor_recovery_attempt": recovery.get("http_461", {}).get("recoveries", 0)})
+                                          "monitor_recovery_attempt": recovery.get("soft_risk", {}).get("recoveries", 0)})
         attention = risk is not None and not cold_recovery and (
             error.code not in ("RATE_LIMITED", "MONITOR_RATE_LIMITED")
             or action["status"] == "paused"
         )
-        if attention and access_state and not http_461:
+        if attention and access_state and not soft_risk:
             access_state.write(error.code)
         return {"status": action["status"], "error_code": error.code,
                 "requires_attention": attention}
     if stopped:
+        quantum = gate.deadline is not None and monotonic() >= gate.deadline
         with engine.begin() as conn:
-            defer_budget(conn, leased, agent_id, datetime.now(UTC), code="MONITOR_WORKER_STOPPED")
-        return {"status":"stopped", "processed": len(targets)}
+            defer_budget(conn, leased, agent_id, datetime.now(UTC),
+                         code="MONITOR_QUANTUM_YIELD" if quantum else "MONITOR_WORKER_STOPPED")
+        return {"status": "yielded" if quantum else "stopped", "processed": len(targets)}
     if deferred:
         with engine.begin() as conn:
             defer_budget(conn, leased, agent_id, deferred.retry_at, code=deferred.code)
         return {"status": "budget_exhausted", "retry_at": deferred.retry_at}
+
+    with engine.begin() as conn:
+        current = conn.execute(select(shards).where(shards.c.id == shard_id)).mappings().one()
+        remaining = set(leased["payload_json"]["target_ids"]) - set(current["checkpoint_json"].get("confirmed_ids", []))
+        if remaining:
+            defer_budget(conn, leased, agent_id, datetime.now(UTC), code="MONITOR_QUANTUM_YIELD")
+            return {"status": "yielded", "processed": len(targets)}
 
     with engine.begin() as conn:
         action = service.shard_action(

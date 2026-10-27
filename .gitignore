@@ -42,6 +42,7 @@ docs/archive/
 
 # Dependencies and build products
 .venv/
+.venv-ranking/
 node_modules/
 dist/
 __pycache__/

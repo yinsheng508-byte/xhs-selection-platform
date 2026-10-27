@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {ref} from 'vue'
 import {useRouter} from 'vue-router'
+import {resetEdition} from '../api/edition'
 import {session,write} from '../api/workbench'
 import {friendlyError} from '../api/ux'
 const router=useRouter(),busy=ref(false),error=ref('')
 async function logout(){
  if(busy.value)return
  busy.value=true;error.value=''
- try{await write('/api/v1/workbench/logout');session.value=null;await router.replace('/login')}
+ try{await write('/api/v1/workbench/logout');session.value=null;resetEdition();await router.replace('/login')}
  catch(e){error.value=friendlyError(e,'暂时无法退出，请检查网络后重试。')}
  finally{busy.value=false}
 }

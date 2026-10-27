@@ -21,14 +21,30 @@ def tick(engine, access_state=None):
         return [create_due(conn, kind=kind) for kind in ("goods", "shop")]
 
 
-async def serve(engine, *, once=False, interval=30, data_root=Path("data"), access_state=None):
-    stop = asyncio.Event()
+async def serve(engine, *, once=False, interval=30, data_root=Path("data"), access_state=None, stop_event=None):
+    stop = stop_event or asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
+    job=None
+    offline={}
     while not stop.is_set():
         from xhs_platform.monitoring.status import write_status
-        value = {"event": "monitor_schedule", "at": datetime.now(UTC).isoformat(), "schedule_hour": int(os.environ.get("XHS_MONITOR_SCHEDULE_HOUR", "0")), "plans": tick(engine, access_state)}
+        from xhs_platform.display.maintenance import offline_tick
+        # Isolated failures remain visible and do not stop scheduling/heartbeat.
+        try:
+            if job is not None and job.done():
+                completed=job;job=None;offline=completed.result()
+            if job is None:
+                job=asyncio.create_task(asyncio.to_thread(offline_tick,engine,data_root,access_state=access_state))
+            if once:
+                await job
+                offline=job.result();job=None
+            elif not job.done():
+                offline={'status':'busy'}
+        except Exception as exc:
+            offline = {'status':'failed','error_type':type(exc).__name__}
+        value = {"offline":offline,"event": "monitor_schedule", "at": datetime.now(UTC).isoformat(), "schedule_hour": int(os.environ.get("XHS_MONITOR_SCHEDULE_HOUR", "0")), "plans": tick(engine, access_state)}
         write_status(data_root / "monitor" / "scheduler.json", value)
         print(json.dumps(value, default=str), flush=True)
         if once:
@@ -37,6 +53,9 @@ async def serve(engine, *, once=False, interval=30, data_root=Path("data"), acce
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except TimeoutError:
             pass
+    # Finish the one existing maintenance context before disposing its engine.
+    if job is not None:
+        await job
 
 
 def main():

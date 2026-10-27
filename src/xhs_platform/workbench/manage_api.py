@@ -38,6 +38,9 @@ async def upload(
             from xhs_platform.workbench.history_uploads import register
             return register(request.app.state.monitor_data_root, bytes(content))
         parsed = imports.parse_file(bytes(content), filename, kind, sheet)
+        if len(parsed["records"]) > 1000:
+            from .import_jobs import register
+            return register(request.app.state.engine, request.app.state.monitor_data_root, parsed, account)
         with request.app.state.engine.begin() as conn:
             return imports.store_batch(conn, parsed, account)
 
@@ -104,7 +107,7 @@ def status(request: Request, account=Depends(operator)):
     from xhs_platform.monitoring.status import collect_status
 
     result = collect_status(
-        request.app.state.engine, access_state=AccessState(request.app.state.monitor_access_state)
+        request.app.state.engine, access_state=AccessState(request.app.state.monitor_access_state),include_business=True
     )
     runtime = {}
     for process, filename in [("worker", "worker-heartbeat.json"), ("scheduler", "scheduler.json")]:
@@ -116,6 +119,7 @@ def status(request: Request, account=Depends(operator)):
             runtime[process] = {
                 "status": "running" if 0 <= age <= 90 else "stale",
                 "at": value["at"],
+                "source_revision":value.get("source_revision","unknown"),
             }
         except (OSError, ValueError, KeyError, TypeError):
             runtime[process] = {"status": "unknown", "at": None}
@@ -130,6 +134,14 @@ def status(request: Request, account=Depends(operator)):
             catalog_state = "ready"
         except SQLAlchemyError:
             catalog_state = "unavailable"
+    import os,shutil
+    disk=shutil.disk_usage(request.app.state.monitor_data_root)
+    result['storage']={'total':disk.total,'used':disk.used,'free':disk.free,'used_percent':round(100*disk.used/disk.total,1),'scope':'shared host filesystem'}
+    result['source_revision']=os.environ.get('XHS_RELEASE_SHA','unknown')
+    try:
+        summary=json.loads((request.app.state.monitor_data_root/'monitor/backup-status.json').read_text())
+        result['backup']={k:summary.get(k) for k in ('status','created_at','backup_id','offsite_verified','offsite_verified_at','error_type')}
+    except (OSError,ValueError):result['backup']={'status':'unknown'}
     result.update(
         runtime=runtime,
         catalog=catalog_state,
@@ -144,6 +156,12 @@ def history_packages(request: Request, account=Depends(operator)):
     return list_packages(request.app.state.engine,request.app.state.monitor_data_root)
 
 
+@router.get('/imports/jobs')
+def import_jobs(request: Request, account=Depends(operator)):
+    from .import_jobs import list_jobs
+    return list_jobs(request.app.state.engine, request.app.state.monitor_data_root)
+
+
 @router.post('/imports/history/{batch_id}:apply')
 async def apply_history(batch_id: str, request: Request, account=Depends(operator)):
     from xhs_platform.workbench.history_import import apply_package
@@ -151,3 +169,21 @@ async def apply_history(batch_id: str, request: Request, account=Depends(operato
     path=package_path(request.app.state.monitor_data_root,batch_id)
     return await run_in_threadpool(apply_package,request.app.state.engine,path,
         data_root=request.app.state.monitor_data_root,actor=str(account['id']),max_batches=2)
+
+
+@router.get('/cohort/{kind}')
+def cohort(kind: Literal['goods','shop'], request: Request, account=Depends(operator)):
+    from sqlalchemy import text
+    from xhs_platform.monitoring.reconciliation import cohort_report
+    with request.app.state.engine.connect().execution_options(isolation_level='REPEATABLE READ') as conn,conn.begin():
+        conn.execute(text('SET TRANSACTION READ ONLY'))
+        return cohort_report(conn,kind,include_items=True)
+
+
+@router.get('/trace/{kind}/{platform_id}')
+def attribution(kind: Literal['goods','shop'],platform_id: str,request: Request,account=Depends(operator)):
+    from .operations import trace
+    from sqlalchemy import text
+    with request.app.state.engine.connect() as conn,conn.begin():
+        conn.execute(text('SET TRANSACTION READ ONLY'))
+        return trace(conn,kind,platform_id)

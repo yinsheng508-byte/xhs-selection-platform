@@ -1,3 +1,4 @@
+import os
 from contextlib import ExitStack
 
 from fastapi import Request
@@ -10,6 +11,7 @@ def read_connection(request: Request):
     single = getattr(request.app.state, "single_database", False)
     scoped = (
         path.startswith("/api/v1/monitoring/")
+        or path.startswith('/api/v1/rankings/')
         or path == "/api/v1/product-categories"
         or path == "/api/v1/workbench/overview"
         or path == "/api/v1/dashboard/overview"
@@ -50,8 +52,16 @@ def read_connection(request: Request):
                         "members": {},
                         "bases": {},
                     }
+                if single and scoped:
+                    from xhs_platform.display.service import resolve
+                    conn.info['display_dataset'] = resolve(conn, request.query_params.get('dataset_id'))
+                    if not conn.info['display_dataset'] and os.environ.get('XHS_DISPLAY_EDITIONS')=='true':
+                        from fastapi import HTTPException
+                        raise HTTPException(503, detail={'code':'DATASET_NOT_READY','message':'数据版正在准备，请稍后重试'})
                 yield conn
         finally:
+            conn.info.pop('display_dataset',None)
+            conn.info.pop('display_scope_changed',None)
             conn.info.pop("workbench_visibility", None)
             conn.info.pop("include_collected", None)
             conn.info.pop("catalog_category_id", None)

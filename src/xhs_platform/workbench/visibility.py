@@ -26,6 +26,8 @@ def manual_goods_ids(conn):
     ctx = context(conn)
     if not ctx:
         return set()
+    if ctx.get("single"):
+        return set()  # Source and personal membership no longer replace content category.
     if "student_manual_goods" not in ctx:
         ctx["student_manual_goods"] = set(ctx["primary"].scalars(
             select(watchlists.c.platform_id).join(
@@ -147,7 +149,31 @@ def _single_shared_ids(kind):
         sources.append(select(goods.c.seller_id).join(
             published_goods, goods.c.goods_id == published_goods.c.goods_id).where(
                 published_goods.c.add_source == "server_catalog", goods.c.seller_id.is_not(None)))
-    return union_all(*sources)
+    from .schema import catalog_visibility as eligibility
+
+    legacy = union_all(*sources).subquery("legacy_shared_ids")
+    return union_all(
+        select(eligibility.c.platform_id).where(
+            eligibility.c.target_type == kind, eligibility.c.status == "shared"),
+        select(legacy.c[0]).where(~select(eligibility.c.platform_id).where(
+            eligibility.c.target_type == kind,
+            eligibility.c.platform_id == legacy.c[0]).exists()),
+    )
+
+
+def edition_allowed(kind,platform_id):
+    """Membership was frozen at publication; only current revocations can remove it.
+
+    Checking the small deny sets avoids rebuilding the entire legacy shared union
+    for every list count and image. Hard deletion is fenced by catalog fact FKs.
+    """
+    from .schema import catalog_visibility
+    from xhs_platform.monitoring.targets import TABLES,KEYS
+    entity=goods if kind=='goods' else shops;target=TABLES[kind];key=KEYS[kind]
+    return (~platform_id.in_(select(catalog_visibility.c.platform_id).where(
+        catalog_visibility.c.target_type==kind,catalog_visibility.c.status!='shared'))
+        & ~platform_id.in_(select(entity.c[key]).where(entity.c.deleted_at.is_not(None)))
+        & ~platform_id.in_(select(target.c[key]).where(target.c.status=='removed')))
 
 
 def visible_base(conn, kind, platform_ids=None):
@@ -159,7 +185,7 @@ def visible_base(conn, kind, platform_ids=None):
     if cache is not None and key in cache:
         return cache[key]
     result = _visible_base(conn, kind, platform_ids)
-    if ctx and ctx.get('single'):
+    if ctx and ctx.get('single') and not conn.info.get('display_dataset'):
         # Resolve visibility/current facts once before filters. Pushing status or
         # growth through these outer joins makes PG repeatedly scan seller history.
         # A SQL materialization within this read-only transaction is not a cache/table.
@@ -173,9 +199,13 @@ def _visible_base(conn, kind, platform_ids=None):
     from xhs_platform.web_query.monitor_list import monitor_base
 
     ctx = context(conn)
-    public = monitor_base(
-        kind, conn.info.get("include_collected", False), None if ctx and ctx.get("single") else conn.info.get("catalog_category_id")
-    )
+    if conn.info.get('display_dataset'):
+        from xhs_platform.display.service import projection
+        public=projection(conn,kind)
+    else:
+        public = monitor_base(
+            kind, conn.info.get("include_collected", False), None if ctx and ctx.get("single") else conn.info.get("catalog_category_id")
+        )
     if platform_ids is not None:
         public = select(public).where(
             public.c.platform_id == any_(cast(list(platform_ids), ARRAY(Text())))
@@ -196,8 +226,8 @@ def _visible_base(conn, kind, platform_ids=None):
     if not ctx["catalog"]:
         if ctx.get('single'):
             # Uploaded-only records stay private; preserve existing shared enrollment.
-            public=select(public).where(public.c.platform_id.in_(
-                _single_shared_ids(kind))).subquery('single_shared_monitor')
+            condition=edition_allowed(kind,public.c.platform_id) if conn.info.get('display_dataset') else public.c.platform_id.in_(_single_shared_ids(kind))
+            public=select(public).where(condition).subquery('single_shared_monitor')
             manual_condition = public.c.platform_id == any_(cast(list(manual),ARRAY(Text())))
         # All monitoring objects are public; ownership only filters My monitors.
         columns = []
@@ -415,6 +445,14 @@ def cover_connection(conn, platform_id):
     if not ctx:
         return conn
     primary = ctx["primary"]
+    if ctx.get("single"):
+        allowed = conn.scalar(select(goods.c.goods_id).where(
+            goods.c.goods_id == platform_id, goods.c.deleted_at.is_(None),
+            ~goods.c.goods_id.in_(select(goods_monitor_targets.c.goods_id).where(goods_monitor_targets.c.status=="removed")),
+            goods.c.goods_id.in_(_single_shared_ids("goods"))))
+        if allowed is None:
+            raise HTTPException(404, "Monitor target not found")
+        return conn
     target = primary.execute(
         select(goods_monitor_targets.c.add_source)
         .join(goods, goods.c.goods_id == goods_monitor_targets.c.goods_id)

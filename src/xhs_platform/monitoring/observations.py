@@ -35,7 +35,7 @@ def _evidence(conn, *, body: bytes, kind: str, target_id: str, task_id, root: Pa
     day = at.astimezone(SHANGHAI).date()
     # New daily bodies have their own namespace. Legacy evidence is untouched,
     # and the UUID permits bounded PK lookups during expiration without a new index.
-    relative = Path("evidence/monitoring-daily") / day.isoformat() / f"{evidence_id}.body"
+    relative = Path("evidence/monitoring-risk" if status=="risk" else "evidence/monitoring-daily") / day.isoformat() / f"{evidence_id}.body"
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
@@ -48,7 +48,7 @@ def _evidence(conn, *, body: bytes, kind: str, target_id: str, task_id, root: Pa
     conn.execute(
         insert(evidence_files).values(
             id=evidence_id,
-            kind="monitor_http_daily",
+            kind="monitor_http_risk" if status=="risk" else "monitor_http_daily",
             relative_path=str(relative),
             sha256=sha,
             size_bytes=len(body),
@@ -56,7 +56,7 @@ def _evidence(conn, *, body: bytes, kind: str, target_id: str, task_id, root: Pa
             target_type=kind,
             target_platform_id=target_id,
             captured_at=at,
-            delete_after=datetime.combine(day + timedelta(days=1), time.min, SHANGHAI),
+            delete_after=datetime.combine(day + timedelta(days=3650 if status=="risk" else 1), time.min, SHANGHAI),
         )
     )
     return evidence_id
@@ -123,6 +123,7 @@ def record_result(
     payload = {
         "observation_key": key,
         "payload_digest": content_digest,
+        'source_context':{'identity_conflict':any(issue.code=='SELLER_IDENTITY_CONFLICT' for issue in result.issues)},
         KEYS[kind]: target_id,
         "observed_at": at,
         "producer_observed_at": producer_at,
@@ -160,6 +161,18 @@ def record_result(
     observation_id = conn.scalar(
         insert(TABLES[kind]).values(**payload).returning(TABLES[kind].c.id)
     )
+    issues={issue.code for issue in result.issues}
+    error_code=result.error.code if result.error else ''
+    if error_code.startswith(('MONITOR_PARSE','MONITOR_IDENTITY','MONITOR_COMPONENT','MONITOR_SSR')) or 'SELLER_IDENTITY_CONFLICT' in issues:
+        from .anomalies import protect_inputs
+        from .policy_v3 import input_summary
+        before=conn.execute(select(TABLES[kind]).where(TABLES[kind].c[KEYS[kind]]==target_id,
+            TABLES[kind].c.id!=observation_id,TABLES[kind].c.sales_value.is_not(None),
+            TABLES[kind].c.fetch_status.in_(('success','partial_success'))).order_by(TABLES[kind].c.producer_observed_at.desc()).limit(1)).mappings().first()
+        summaries=[input_summary(kind,dict(payload,id=observation_id))]
+        if before:summaries.insert(0,input_summary(kind,before))
+        protect_inputs(conn,kind,target_id,'observation-'+str(observation_id),result.parser_version,
+            error_code or 'SELLER_IDENTITY_CONFLICT',summaries)
     if result.status in ("success", "partial_success"):
         confirmed = list(shard["checkpoint_json"].get("confirmed_ids", []))
         newly_confirmed = target_id not in confirmed
@@ -187,7 +200,7 @@ def record_result(
                 baseline_ready=metric is not None and metric.value is not None,
             )
         )
-        _project(conn, kind, target_id, result, at, key)
+        _project(conn, kind, target_id, result, producer_at, key)
         if metric is not None and metric.value is not None:
             from xhs_platform.monitoring.growth_jobs import register
             register(conn,kind,target_id,observation_id,root=evidence_root)
@@ -246,17 +259,8 @@ def _project(conn, kind, target_id, result, at, observation_key):
                 .one()
             )
             if target["include_shop"]:
-                _source(conn, "shop", payload.seller_id, "goods_shop", target_id)
-                added = add_target(
-                    conn,
-                    "shop",
-                    payload.seller_id,
-                    add_source="goods_shop",
-                    source_goods_id=target_id,
-                )
-                if added:
-                    from xhs_platform.workbench.service import queue_target
-                    queue_target(conn, "shop", payload.seller_id, at)
+                # Associate after the verified identity has reached catalog below.
+                pass
             if payload.fans.precision == "exact":
                 _project_fans(
                     conn, payload.seller_id, payload.fans.value, "goods_detail", at, observation_key
@@ -284,6 +288,9 @@ def _project(conn, kind, target_id, result, at, observation_key):
             source={"source_type": "manual_link", "source_ref": target_id},
         ),
     )
+    if kind=='goods' and payload.seller_id and target['include_shop']:
+        from xhs_platform.monitoring.enrollment import associate_shop
+        associate_shop(conn,target_id,at=at)
 
 
 def _project_fans(conn, seller_id, fans, source, at, key):
@@ -294,18 +301,17 @@ def _project_fans(conn, seller_id, fans, source, at, key):
         .mappings()
         .one()
     )
+    if row.get('deleted_at') is not None:return
     priority = {"shop_ssr": 3, "goods_detail": 2}.get(source, 1)
-    current_priority = {"shop_ssr": 3, "goods_detail": 2, "app_capture": 1, "app_detail": 1}.get(
-        row["fans_source"], 0
-    )
-    if (
-        priority < current_priority
-        or priority == current_priority
-        and row["fans_observed_at"]
-        and at < row["fans_observed_at"]
-    ):
-        return
     meta = dict(row["current_fields_meta"])
+    from xhs_platform.catalog.fans import fan_choice
+    choice=fan_choice(old_source=row['fans_source'],old_at=row['fans_observed_at'],old_value=row['current_fans'],
+        new_source=source,new_at=at,new_value=fans,conflict=bool(meta.get('fans_conflict')))
+    if choice=='keep':return
+    if choice=='conflict':
+        meta['fans_conflict']={'at':at.isoformat(),'keys':[row['fans_observation_key'],key]}
+        fans=None
+    else:meta.pop('fans_conflict',None)
     meta["fans"] = {
         "key": key,
         "at": at.isoformat(),

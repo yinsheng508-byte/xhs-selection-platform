@@ -164,6 +164,7 @@ growth_metrics = Table(
     c("input_precision", nullable=False),
     c("calculation_version", nullable=False),
     c("input_digest"),
+    c("policy_context", JSONB, nullable=False, server_default="{}"),
     c("rank_eligible", Boolean, nullable=False),
     c("ineligible_reason"),
     dt("calculated_at", True, nullable=False),

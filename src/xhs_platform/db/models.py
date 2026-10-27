@@ -14,3 +14,5 @@ import xhs_platform.monitoring.schema  # register shared metadata without circul
 import xhs_platform.reports.registry.schema  # noqa: F401 -- register analysis_reports metadata
 
 import xhs_platform.mobile.comments.schema  # noqa: F401 -- register independent comment projections
+
+import xhs_platform.display.schema  # stable published business editions

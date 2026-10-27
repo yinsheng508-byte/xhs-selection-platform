@@ -554,3 +554,5 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .page-jump input{width:54px;height:32px;box-sizing:border-box;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;text-align:center;font-variant-numeric:tabular-nums}
 .page-jump input:focus{outline:2px solid #a43d5326;border-color:var(--brand)}
 @media(max-width:600px){.cursor-pager .pager-actions{width:100%;gap:7px}.page-jump input{height:34px;width:50px}}
+/* Four operator destinations must also fit a 320px phone viewport. */
+@media(max-width:400px){.top-nav{min-width:0;max-width:100%;gap:2px}.top-nav a{padding-left:9px;padding-right:9px;font-size:12px}}

@@ -120,6 +120,8 @@ def project(conn, kind, platform_id, observation, fans_priority=None):
         if name != "fans" and marker < previous_marker:
             continue
         if name == "fans":
+            if observation.precision.get('fans')!='exact' and previous.get('precision')=='exact':
+                continue
             priority = {
                 "shop_ssr": 3,
                 "http_structured": 2,
@@ -128,12 +130,16 @@ def project(conn, kind, platform_id, observation, fans_priority=None):
                 "app_detail": 1,
             }[observation.collector_type]
             priority = fans_priority if fans_priority is not None else priority
-            if priority < previous.get("priority", 0) or (
-                priority == previous.get("priority", 0) and marker < previous_marker
-            ):
-                continue
+            from xhs_platform.catalog.fans import fan_choice
+            choice=fan_choice(old_source=row.get('fans_source'),old_at=row.get('fans_observed_at'),
+                old_value=row.get('current_fans'),new_source=observation.collector_type,
+                new_at=observation.observed_at,new_value=int(value),conflict=bool(meta.get('fans_conflict')))
+            if choice=='keep':continue
+            if choice=='conflict':
+                meta['fans_conflict']={'at':marker[0],'keys':[previous.get('key'),observation.observation_key]}
+            else:meta.pop('fans_conflict',None)
             values.update(
-                current_fans=int(value),
+                current_fans=None if choice=='conflict' else int(value),
                 fans_source=observation.collector_type,
                 fans_observed_at=observation.observed_at,
                 fans_observation_key=observation.observation_key,
