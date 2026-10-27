@@ -2,6 +2,10 @@
 
 [返回总说明](../README.md) · [AI安装指南](installation/ai-setup.md)
 
+## 仓库链接显示404，或clone提示Repository not found
+
+仓库已经改为私有。先确认老师已完成学员核验与授权，自己已接受邀请，并且浏览器与本机Git使用的是同一个获授权GitHub账号。未授权访问404是正常结果。领取申请由老师或课程指定渠道收集，不是点开私有链接就自动发起申请。不要索要他人的Token或共用账号，按[认证说明](installation/ai-setup.md#先完成私有仓库授权)配置本人访问。
+
 ## 不清楚从哪一部分开始
 
 先选目标：[手机采集](features/mobile-collection.md)负责发现资料，[千帆榜单](features/qianfan-ranking.md)负责账号榜和店铺前三，[Web工作台](features/web-workbench.md)负责持续监控。只使用现有网站不安装后端；只跑千帆不安装数据库或前端。

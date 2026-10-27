@@ -45,6 +45,8 @@ npm install --global pnpm@11.2.2
 
 ## 第二步：获取源码并按锁安装
 
+仓库现为私有。先向老师申请并完成身份核验，接受访问邀请，再在本机配置本人GitHub账号的Git凭据。使用GitHub CLI时按[认证步骤](ai-setup.md#先完成私有仓库授权)操作；也可以沿已有SSH或HTTPS凭据。未授权时clone报404/Repository not found属于访问问题，不能靠重装依赖解决。
+
 ```sh
 git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
 cd xhs-selection-platform
