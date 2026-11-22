@@ -1,8 +1,10 @@
-# Windows 指南：推荐雷电，先准备环境并识别适配范围
+# Windows 指南：雷电连接与采集适配范围
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md)
 
 **当前没有已完成适配的Windows雷电采集版。** 这份文档帮助你选路线、让AI准备工具与雷电、核对ADB，并明确下一步。它不把“安装好雷电”当作“本项目已能采集”。
+
+Windows 路线在 `platform/windows-ldplayer` 分支维护；`platform/mac` 保留当前 Mac + MuMu 路线。两条分支从同一发布基线建立。跨平台业务修改应分别验证后再同步，设备路径、锁、进程与抓包依赖按平台实现。
 
 ## 先看你属于哪一种情况
 
@@ -81,6 +83,21 @@ $LdSerial = Read-Host '请输入刚才确认的设备serial'
 最后一条只在需要千帆时检查。`list2`用于实例索引等信息，`adb devices`用于设备连接；二者需要对应核实。不同官方教程可能给出设备号或端口公式，实际输出才是本机依据。不要把`emulator-5554`和TCP端口5555当成同一个值。
 
 如果已有其他设备或工具使用ADB，不直接执行`adb kill-server`、`quitall`或结束全机模拟器。先记录冲突和实际所属进程，处理指定实例。
+
+### 本分支的重复预检
+
+在 PowerShell 中指定本机真实安装目录和实例索引：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-preflight.ps1 `
+  -InstallDir 'D:\leidian\LDPlayer9' -Index 0 -Launch
+```
+
+脚本先核对 `list2` 中的实例与虚拟机进程，再找该进程实际监听的 ADB 端口；只连接该端口，并验证 Android 已启动和小红书包是否存在。它不会清空 App、重置设备、关闭其他模拟器或全局重启 ADB。`-OpenXhs` 可在预检通过后打开已安装的小红书，供本人登录。示例目录仅用于展示，其他电脑要换成真实路径。
+
+`adb devices` 可能同时显示 `emulator-5554` 与 `127.0.0.1:5555`。这两个 serial 在某些雷电版本中指向同一个实例；请用 Android `boot_id` 核对，不要把它们当作两台设备。运行任务时始终明确指定一个 serial。
+
+如需验证本项目设备驱动依赖，可在独立 Python 3.12 虚拟环境中安装 `src/xhs_platform/mobile/device/requirements.txt`，再对预检返回的 serial 调用 `uiautomator2.connect(serial).info` 和 `app_current()`。这只证明 Android UI 通道可用；它不安装抓包证书，也不代表采集执行器已经通过 Windows 适配。
 
 ## 第四步：保存环境准备结果
 
