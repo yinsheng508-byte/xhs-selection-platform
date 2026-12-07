@@ -19,7 +19,7 @@
 ## 2. 平台支持以当前源码为准
 
 - **Mac：** 本地手机采集、千帆按 MuMu 路线使用；新机器需要重新完成设备、证书和有限样本验证。
-- **Windows：** `platform/windows-ldplayer` 已完成雷电商品列表 2 件、笔记列表与详情、指定笔记评论的小样本端到端验收。默认 `identity_only` 的卖家身份补全、店铺商品、千帆榜单和其他任务类型仍需分别验证。
+- **Windows：** `platform/windows-ldplayer` 已完成雷电商品列表、笔记列表与详情、指定笔记评论、默认 `identity_only` 卖家身份补全和店铺商品的小样本端到端验收。千帆缺少 App 登录态；第二台小红书尚未登录，双设备同时采集仍待验收。
 - **Linux：** Web/API/Worker/scheduler 的服务端路线。Android 模拟器不是 Web 监控的前提。
 - **WSL2 / Docker Desktop：** 可以作为 Linux 服务环境准备方案；本轮手机采集验收使用的是 Windows 原生 Python、PostgreSQL 与雷电。不要混用 WSL 的 Python 路径与 Windows 的 adb.exe。
 

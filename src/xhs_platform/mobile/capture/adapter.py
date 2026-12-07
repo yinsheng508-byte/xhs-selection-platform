@@ -56,8 +56,11 @@ class Adapter:
             previous = self.delivered.pop(stamp.context.device_id, None)
         if stamp and stamp.context.page_type == "shop_detail":
             from xhs_platform.mobile.shops.parser import parse_response as parse_shop
+            from xhs_platform.mobile.shops.profile import parse_profile_response
 
-            page = parse_shop(
+            parser = (parse_profile_response if stamp.request.params.get("kind") == "profile_list"
+                      else parse_shop)
+            page = parser(
                 raw,
                 stamp.context.seller_id,
                 http_status,

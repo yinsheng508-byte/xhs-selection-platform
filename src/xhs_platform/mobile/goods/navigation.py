@@ -112,7 +112,7 @@ class Actions:
             )
         elif page != "search_input":
             # Return only from recognized detail pages, never blindly navigate an unknown screen.
-            if page not in ("goods_detail", "shop_detail", "note_detail", "search_assistant"):
+            if page not in ("goods_detail", "shop_detail", "shop_profile", "note_detail", "search_assistant"):
                 raise CoreError("SEARCH_PAGE_UNKNOWN", "technical")
             if _returns >= 3:
                 raise CoreError("SEARCH_RECOVERY_BUDGET", "technical")
@@ -172,7 +172,7 @@ class Actions:
 
     def home(self):
         # IndexActivity navigation remains visible on personal surfaces; normalize to 首页 explicitly.
-        for _ in range(5):
+        for _ in range(10):
             self.step("app.wait_for", condition={"package":"com.xingin.xhs"})
             obs = self.step("ui.dump")
             page = obs["page"]["page_type"]

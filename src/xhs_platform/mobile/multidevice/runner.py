@@ -207,8 +207,10 @@ class Runner:
                         event.set()
                 if time.monotonic() >= heartbeat_at:
                     try:
-                        summary = self.snapshot()
-                        summary.pop("agent_id", None)
+                        snapshot = self.snapshot()
+                        summary = {key: snapshot[key] for key in (
+                            "pending_count", "pending_bytes", "blocked_count", "device_slots"
+                        )}
                         self.center.request(
                             "POST",
                             "/agents/" + str(self.agent_id) + "/heartbeat",

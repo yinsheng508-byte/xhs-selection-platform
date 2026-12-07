@@ -242,6 +242,19 @@ def main():
                     seconds=seconds,
                 )
 
+            def seller_probe_factory(gid):
+                from xhs_platform.mobile.goods.seller_probe import SellerProbe
+                from xhs_platform.mobile.capture.proxy import DEFAULT_STATE
+
+                return SellerProbe(
+                    AdbBackend(config.adb_path, config.serial),
+                    interpreter=config.capture_python,
+                    confdir=config.confdir,
+                    port=config.capture_port,
+                    state_directory=DEFAULT_STATE,
+                    goods_id=gid,
+                )
+
             collector = GoodsCollector(
                 center,
                 tools,
@@ -255,6 +268,7 @@ def main():
                     .relative_to((Path.cwd() / "data/evidence").resolve())
                 ).as_posix(),
                 progress=lambda value: progress(value | {"mode": "goods_collection"}),
+                seller_probe_factory=seller_probe_factory,
             )
             if config.campaign_context:
                 from xhs_platform.mobile.campaign.state import CampaignState
@@ -312,6 +326,7 @@ def main():
                     evidence_root=collector.evidence_root,
                     evidence_prefix=collector.evidence_prefix,
                     progress=lambda value: progress(value | {"mode": "shop_collection"}),
+                    seller_probe_factory=seller_probe_factory,
                 )
 
             runner.on_idle = lambda: progress(

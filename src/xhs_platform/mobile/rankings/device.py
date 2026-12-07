@@ -1,10 +1,11 @@
-"""Single MuMu-1 writer, native controls only; no screenshots or OCR."""
+"""Single verified emulator writer, native controls only; no screenshots or OCR."""
 
 from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -34,17 +35,36 @@ class Device:
 
     def acquire(self):
         try:
-            info = json.loads(subprocess.check_output([MUMU, "info", "all"], text=True, timeout=10))
-            devices = [
-                d for d in info["return"]["results"] if d["index"] == 0 and d["state"] == "running"
-            ]
-            if len(devices) != 1:
-                raise RankingError("EMULATOR_1_NOT_RUNNING", human=True)
-            device = devices[0]
-            self.backend = AdbBackend(ADB, "127.0.0.1:" + str(device["adb_port"]))
+            if os.name == "nt":
+                install = os.environ.get("XHS_RANK_LDPLAYER_DIR")
+                index = os.environ.get("XHS_RANK_LDPLAYER_INDEX", "0")
+                if not install or not index.isdecimal():
+                    raise RankingError("LDPLAYER_CONFIGURATION_REQUIRED", human=True)
+                script = Path(__file__).resolve().parents[4] / "scripts/windows/ldplayer-preflight.ps1"
+                device = json.loads(subprocess.check_output(
+                    [shutil.which("powershell.exe") or "powershell.exe", "-NoProfile",
+                     "-ExecutionPolicy", "Bypass",
+                     "-File", str(script), "-InstallDir", install, "-Index", index],
+                    text=True, timeout=120,
+                ))
+                adb_path = device["adb_path"]
+                serial = device["serial"]
+                bundle = str(Path(device["install_dir"]).resolve()) + "#" + index
+            else:
+                info = json.loads(subprocess.check_output([MUMU, "info", "all"], text=True, timeout=10))
+                devices = [
+                    d for d in info["return"]["results"] if d["index"] == 0 and d["state"] == "running"
+                ]
+                if len(devices) != 1:
+                    raise RankingError("EMULATOR_1_NOT_RUNNING", human=True)
+                device = devices[0]
+                adb_path = ADB
+                serial = "127.0.0.1:" + str(device["adb_port"])
+                bundle = device["bundle_path"]
+            self.backend = AdbBackend(adb_path, serial)
             self.binding = {
-                "index": 0,
-                "bundle": device["bundle_path"],
+                "index": int(index) if os.name == "nt" else 0,
+                "bundle": bundle,
                 "serial": self.backend.serial,
                 "boot": self.backend.boot_id,
             }
@@ -76,7 +96,11 @@ class Device:
             self.owned_marker = True
             self.binding["apps"] = {}
             for package in (XHS, QIANFAN):
-                if not self.call("shell", "pm", "path", package).startswith("package:"):
+                installed = subprocess.run(
+                    [self.backend.adb, "-s", self.backend.serial, "shell", "pm", "path", package],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                if not installed.stdout.startswith("package:"):
                     raise RankingError(
                         "APP_NOT_INSTALLED", human=True, details={"package": package}
                     )
@@ -109,7 +133,8 @@ class Device:
     def ui(self, *, timeout=15, anchor=None):
         deadline = Deadline(timeout)
         if not self.sdk:
-            self.sdk = SDKProcess(self.backend.serial, ADB, deadline, lock_fd=self.lock.fileno())
+            self.sdk = SDKProcess(self.backend.serial, self.backend.adb, deadline,
+                                  lock_fd=self.lock.fileno())
         while True:
             try:
                 observation = self.sdk.call(

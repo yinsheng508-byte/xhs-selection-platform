@@ -1,6 +1,7 @@
 """A shop handler consumes the same bounded collector, lease and outbox lifecycle."""
 
 import time
+import os
 from dataclasses import asdict
 
 from xhs_platform.contracts.core import CoreError, digest
@@ -17,7 +18,7 @@ class ShopActions(Actions):
 
     def swipe(self):
         o = self.step("ui.dump")
-        if o["page"]["page_type"] != "shop_detail" or o["page"]["content_state"] != "ready":
+        if o["page"]["page_type"] not in {"shop_detail", "shop_profile"} or o["page"]["content_state"] != "ready":
             raise CoreError("SHOP_PAGE_UNAVAILABLE", "technical", retryable=True)
         w, h = o["size"]
         self.step(
@@ -55,6 +56,8 @@ class ShopPublisher(Publisher):
             raise CoreError("CAPTURE_PAGE_INCOMPLETE", "technical")
         if event["payload"].get("parse_status") != "success":
             raise CoreError("CAPTURE_PARSE_FAILED", "technical")
+        if self.state.get("profile_user_id") and c.get("profile_user_id") != self.state["profile_user_id"]:
+            raise CoreError("SHOP_PROFILE_IDENTITY_MISMATCH", "conflict")
 
     def observation(self, row, event, evidence_ref=None):
         seller = self.lease.shard["payload_json"]["seller_id"]
@@ -132,6 +135,7 @@ class ShopDetail(Detail):
     result_page = "shop_detail"
 
     def enter(self, row, event):
+        self.result_page = self.pub.state.get("shop_page_type", "shop_detail")
         # Only this parser's SKU is corroborated by the observed native goods route.
         self.actions.step("app.goods", goods_id=row["goods_id"], expected_page="goods_detail")
 
@@ -153,6 +157,24 @@ class ShopCollector(GoodsCollector):
     detail_class = ShopDetail
     result_page = "shop_detail"
     first_page_wait_seconds = 8
+
+    def _enter_profile(self, actions, source_gid, user_id=None):
+        actions.step("app.goods", goods_id=source_gid, expected_page="goods_detail")
+        proof = actions.step("app.route_identity")
+        if proof.get("kind") != "goods" or proof.get("platform_id") != source_gid:
+            raise CoreError("SHOP_SOURCE_GOODS_UNVERIFIED", "business")
+        actions.step("app.tap", selector={"text": "店铺", "className": "android.widget.TextView"})
+        page = actions.step("app.wait_for", condition={"page_type": "shop_profile"})
+        if page["page"].get("content_state") != "ready":
+            raise CoreError("SHOP_PAGE_UNAVAILABLE", "technical", retryable=True)
+        for _ in range(6):
+            route = actions.step("app.route_identity")
+            if route.get("kind") == "user_profile" and route.get("platform_id"):
+                if user_id is not None and route["platform_id"] != user_id:
+                    raise CoreError("SHOP_PROFILE_IDENTITY_MISMATCH", "business")
+                return route["platform_id"]
+            time.sleep(0.35)
+        raise CoreError("SHOP_PROFILE_IDENTITY_UNVERIFIED", "business")
 
     def _await_first_page(self, context, binding, lease, budget, actions):
         """Never scroll page 2 before a current page-1 list and shop header exist."""
@@ -180,24 +202,34 @@ class ShopCollector(GoodsCollector):
                 })
                 if (
                     status.get("session_ready")
-                    and {
+                    and (self.result_page == "shop_profile"
+                         and any(event.get("event_type") == "goods_list_parsed"
+                                 and event.get("payload", {}).get("shop", {}).get("seller_id")
+                                 == context.seller_id for event in events)
+                         or {
                         "goods_list_parsed",
                         "shop_metadata",
-                    }
-                    <= current
+                    } <= current)
                 ):
                     return
                 lease.cancel.wait(0.25)
             if attempt == 0 and budget.remaining_seconds() > 0:
                 self.manager.call("action_hint", {"origin": "fresh"})
-                actions.step("app.shop", seller_id=context.seller_id)
-                page = actions.step("app.wait_for", condition={"page_type": "shop_detail"})
+                if self.result_page == "shop_profile":
+                    self._enter_profile(actions, self.profile_source_gid, context.profile_user_id)
+                else:
+                    actions.step("app.shop", seller_id=context.seller_id)
+                page = actions.step("app.wait_for", condition={"page_type": self.result_page})
                 if page["page"]["content_state"] == "network_error":
                     raise CoreError("SHOP_NETWORK_ERROR", "technical", retryable=True)
         raise CoreError("SHOP_FIRST_PAGE_MISSING", "technical", retryable=False)
 
     def _open_capture(self, pub, lease, actions, budget):
         p = lease.shard["payload_json"]
+        if os.name == "nt":
+            if not p.get("source_goods_ids"):
+                raise CoreError("SHOP_NAVIGATION_SOURCE_REQUIRED", "business")
+            return self._open_profile_capture(pub, lease, actions, budget)
         context = ShopContext(
             lease.agent_id,
             self.device_id,
@@ -245,7 +277,55 @@ class ShopCollector(GoodsCollector):
         pub.save()
         return context, binding, min(started + seconds, getattr(manager, "scope_deadline", float("inf")))
 
+    def _open_profile_capture(self, pub, lease, actions, budget):
+        p = lease.shard["payload_json"]
+        self.profile_source_gid = p["source_goods_ids"][0]
+        self.result_page = "shop_profile"
+        actions.step("app.open")
+        user_id = self._enter_profile(actions, self.profile_source_gid)
+        pub.state.update(shop_page_type="shop_profile", profile_user_id=user_id)
+        context = ShopContext(
+            lease.agent_id, self.device_id, str(lease.shard["task_id"]),
+            str(lease.shard["id"]), str(lease.shard["attempt_id"]), p["seller_id"],
+            profile_user_id=user_id, lease_token=lease.shard["lease_token"],
+        )
+        seconds = min(600, int(budget.remaining_seconds()))
+        if seconds < 1:
+            raise CoreError("TIME_BUDGET", "business")
+        started = time.monotonic()
+        self.manager = self.capture_factory(context, seconds)
+        base = max(pub.state.get("generation", 0),
+                   lease.shard["execution_context_json"].get("generation", 0))
+        binding = self.manager.start(
+            context, allow_proxy=True, lease_valid_until=lease.deadline, generation_base=base
+        )
+        pub.state.update(generation=binding["generation"], phase="entering_shop",
+                         seller_id=p["seller_id"])
+        pub.checkpoint({
+            "device_id": self.device_id, "capture_session_id": binding["capture_session_id"],
+            "generation": binding["generation"], "seller_id": p["seller_id"],
+            "collection_mode": "shop",
+        })
+        manager = self.manager
+        lease.on_renew = lambda until: manager.call("renew", {"lease_valid_until": until})
+        manager.call("action_hint", {"origin": "fresh"})
+        self._enter_profile(actions, self.profile_source_gid, user_id)
+        manager.call("confirm", {"capture_session_id": binding["capture_session_id"]})
+        self._await_first_page(context, binding, lease, budget, actions)
+        pub.state["phase"] = "collecting"
+        pub.save()
+        return context, binding, min(started + seconds,
+                                     getattr(manager, "scope_deadline", float("inf")))
+
     def _process(self, event, pub, book, binding, context, actions):
+        if (event.get("event_type") == "goods_list_parsed"
+                and event.get("payload", {}).get("shop")
+                and not pub.state.get("shop_baseline_collected")):
+            pub.validate_event(event, binding)
+            evidence = pub.evidence(event)
+            pub.publish([pub.shop_observation(event, evidence)])
+            pub.state["shop_baseline_collected"] = True
+            pub.checkpoint()
         if event.get("event_type") != "shop_metadata":
             return super()._process(event, pub, book, binding, context, actions)
         pub.validate_event(event, binding)

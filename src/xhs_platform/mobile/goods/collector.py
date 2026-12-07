@@ -43,6 +43,7 @@ class GoodsCollector:
         evidence_prefix="goods",
         progress=None,
         hook=None,
+        seller_probe_factory=None,
     ):
         self.center, self.tools, self.box, self.device_id = center, tools, box, device_id
         self.capture_factory = capture_factory
@@ -50,6 +51,7 @@ class GoodsCollector:
         self.evidence_prefix = evidence_prefix
         self.progress = ProgressOutput(progress)
         self.hook = hook or (lambda phase, pub: None)
+        self.seller_probe_factory = seller_probe_factory
         self.manager = None
 
     def summary(self, state, shard=None):
@@ -612,7 +614,7 @@ class GoodsCollector:
             state["stage"] = "settle_list"
             try:
                 pub.checkpoint()
-                complete(pub, actions)
+                complete(pub, actions, self.seller_probe_factory)
                 state["stage"] = "finish"
                 error = None
             except CoreError as exc:

@@ -22,6 +22,7 @@ logs/
 backups/
 screenshots/
 .playwright-cli/
+.playwright-mcp/
 .claude/
 .codex/
 .agents/

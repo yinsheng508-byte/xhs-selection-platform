@@ -135,7 +135,7 @@ class MobileTools:
             return data
         if action == 'app.route_identity':
             self._safe_page(obs)
-            if obs['page']['page_type'] not in ('goods_detail', 'shop_detail'):
+            if obs['page']['page_type'] not in ('goods_detail', 'shop_detail', 'shop_profile'):
                 return {'kind': None, 'platform_id': None}
             return s.rpc('app.route_identity', {'expected': obs['after']}, deadline)
         if action == 'clipboard.read':

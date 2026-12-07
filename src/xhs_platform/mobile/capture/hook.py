@@ -15,23 +15,30 @@ class Hook:
             return MARK in flow.metadata
         from urllib.parse import urlsplit
         parsed = urlsplit(flow.request.url)
-        from xhs_platform.mobile.shops.models import SHOP_HEADER, SHOP_HOSTS, SHOP_LIST, SHOP_MORE
+        from xhs_platform.mobile.shops.models import (PROFILE_LIST, SHOP_HEADER, SHOP_HOST,
+                                                       SHOP_HOSTS, SHOP_LIST, SHOP_MORE)
 
         from .models import PATH, SEARCH_HOSTS
         return ((parsed.hostname in SEARCH_HOSTS and parsed.path == PATH)
-                or (parsed.hostname in SHOP_HOSTS and parsed.path in {SHOP_LIST, SHOP_HEADER, SHOP_MORE}))
+                or (parsed.hostname in SHOP_HOSTS and parsed.path in {SHOP_LIST, SHOP_HEADER, SHOP_MORE})
+                or (parsed.hostname == SHOP_HOST and parsed.path == PROFILE_LIST))
 
     def request(self, flow):
         session = self.adapter.coordinator.sessions.get(self.device_id)
         if session and session.context.page_type == "shop_detail":
-            from xhs_platform.mobile.shops.models import ShopRequest
+            from xhs_platform.mobile.shops.models import PROFILE_LIST, ProfileShopRequest, ShopRequest
+            from urllib.parse import urlsplit
 
-            req = ShopRequest.from_flow(
-                flow.request.url,
-                flow.request.timestamp_start,
-                flow.request.method,
-                flow.request.content or b"",
-            )
+            if urlsplit(flow.request.url).path == PROFILE_LIST:
+                req = ProfileShopRequest.from_flow(
+                    flow.request.url, flow.request.timestamp_start,
+                    flow.request.method, session.context,
+                )
+            else:
+                req = ShopRequest.from_flow(
+                    flow.request.url, flow.request.timestamp_start,
+                    flow.request.method, flow.request.content or b"",
+                )
         else:
             req = Request.from_url(
                 flow.request.url, flow.request.timestamp_start, flow.request.method

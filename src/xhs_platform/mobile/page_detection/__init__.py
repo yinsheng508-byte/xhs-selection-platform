@@ -4,7 +4,8 @@ from xhs_platform.mobile.device.protocol import MobileError
 
 PACKAGE = 'com.xingin.xhs'
 PAGE_TYPES = ('home', 'search_input', 'search_assistant', 'search_goods_results', 'search_notes_results',
-              'goods_detail', 'note_detail', 'user_profile', 'shop_detail', 'risk_challenge', 'unknown')
+              'goods_detail', 'note_detail', 'user_profile', 'shop_profile', 'shop_detail',
+              'risk_challenge', 'unknown')
 
 
 def detect(observation):
@@ -65,6 +66,11 @@ def detect(observation):
                       content_state='network_error' if {'网络异常', '刷新重试'} <= labels else 'ready')
     elif any(t in activity for t in ('NoteDetail', 'DetailFeed', 'NoteFeed')) and labels & {'评论', '说点什么...'}:
         result.update(page_type='note_detail', reasons=['note_activity', 'comment_ui'])
+    elif any(t in activity for t in ('UserActivity', 'UserProfile', 'NewOtherUser')) and (
+        ('店铺' in selected or '已选定店铺' in labels) and {'综合', '销量'} <= labels
+    ):
+        result.update(page_type='shop_profile', reasons=['profile_activity', 'selected_shop_tab'],
+                      content_state='network_error' if network_error else 'ready')
     elif any(t in activity for t in ('UserActivity', 'UserProfile', 'NewOtherUser')) and {'关注', '粉丝'} <= labels:
         result.update(page_type='user_profile', reasons=['profile_activity', 'profile_ui'])
     elif any(t in activity for t in ('IndexActivity', 'MainActivity')) and {'首页', '我'} <= labels:

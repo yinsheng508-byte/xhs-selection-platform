@@ -15,7 +15,10 @@ OUTPUT_LIMIT = 8 * 1024 * 1024
 
 def call(path, method, payload=None, *, timeout=5, authkey=None):
     if os.name == "nt" and not authkey:
-        raise CaptureError("control_auth_required", "validation")
+        try:
+            authkey = json.loads(path.read_text(encoding="utf-8"))["auth"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise CaptureError("control_auth_required", "validation") from None
     message = canonical({"method": method, "payload": payload or {},
                          **({"auth": authkey} if os.name == "nt" else {})})
     if len(message) > INPUT_LIMIT:
@@ -90,7 +93,8 @@ class Control:
             self.server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump({"port": self.server.server_address[1]}, stream)
+                json.dump({"port": self.server.server_address[1],
+                           **({"auth": authkey} if authkey else {})}, stream)
                 stream.flush()
                 os.fsync(stream.fileno())
         else:

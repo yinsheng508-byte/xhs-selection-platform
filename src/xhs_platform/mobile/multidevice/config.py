@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from xhs_platform.mobile.device.session import DEFAULT_ADB
 
-TaskType = Literal["collect_goods", "collect_notes", "collect_shop_goods"]
+TaskType = Literal["collect_goods", "collect_notes", "collect_shop_goods", "collect_note_comments"]
 
 
 class DeviceConfig(BaseModel):

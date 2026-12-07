@@ -42,6 +42,14 @@ def resumed_identity(dump):
         return {"kind": "goods", "platform_id": gid, "method": "resumed_activity_intent_v1"}
     if seller and "ShopDetail" in resumed:
         return {"kind": "shop", "platform_id": seller, "method": "resumed_activity_intent_v1"}
+    url = urlsplit(urls[0])
+    if ("OtherUser" in resumed or "UserProfile" in resumed) and (
+        url.scheme == "xhsdiscover" and url.netloc == "user"
+        and identity(url.path.removeprefix("/"))
+        and parse_qsl(url.query, keep_blank_values=True) == [("tab", "goods")]
+    ):
+        return {"kind": "user_profile", "platform_id": url.path[1:],
+                "method": "resumed_activity_intent_v1"}
     return empty
 
 
@@ -98,7 +106,14 @@ def _evidence(pub, gid, item, proof, seller):
     )
 
 
-def read_seller(actions, gid):
+def read_seller(actions, gid, probe_factory=None):
+    if probe_factory is not None:
+        with probe_factory(gid) as probe:
+            return _read_seller(actions, gid, probe)
+    return _read_seller(actions, gid, None)
+
+
+def _read_seller(actions, gid, probe):
     actions.step("app.open")
     actions.step("app.goods", goods_id=gid)
     detail = actions.step("ui.dump")
@@ -129,6 +144,11 @@ def read_seller(actions, gid):
             return next(iter(sellers)), proof
     if parsed and identity(parsed["fields"].get("seller_id")):
         return parsed["fields"]["seller_id"], proof
+    if probe is not None:
+        record = probe.read(timeout=8)
+        if record is not None:
+            return record["seller_id"], proof | {"seller_method": record["method"],
+                "seller_probe": record}
     # The native product footer exposes a normal shop entry even when share
     # produces only a short link. Follow it only after proving the goods above;
     # the new resumed shop's own Intent must independently prove its seller.
@@ -187,7 +207,7 @@ def read_seller(actions, gid):
     return seller, proof
 
 
-def complete(pub, actions):
+def complete(pub, actions, probe_factory=None):
     reconcile(pub)
     policy = pub.state["detail_policy"]
     if policy == "list_only":
@@ -211,7 +231,7 @@ def complete(pub, actions):
                 item.pop("inflight_observation", None)
                 observation = None
             if observation is None:
-                seller, proof = read_seller(actions, gid)
+                seller, proof = read_seller(actions, gid, probe_factory)
                 if not seller:
                     item.update(status="missing", code="SELLER_ID_MISSING")
                     pub.checkpoint()
