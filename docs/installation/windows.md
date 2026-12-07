@@ -1,4 +1,4 @@
-# Windows 指南：雷电连接与商品采集
+# Windows 指南：雷电连接与手机采集
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md)
 
