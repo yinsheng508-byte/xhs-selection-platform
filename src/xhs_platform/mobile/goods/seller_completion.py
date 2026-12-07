@@ -19,18 +19,28 @@ def resumed_identity(dump):
     if not isinstance(dump, str) or len(dump) > 1024 * 1024:
         return empty
     top = re.search(r"topResumedActivity=ActivityRecord\{([^}]+)\}", dump)
-    if not top or "com.xingin.xhs/" not in top[1]:
+    if top:
+        resumed = top[1]
+    else:
+        # Android 9 reports a single mResumedActivity instead.
+        matches = re.findall(
+            r"^\s*mResumedActivity:\s*ActivityRecord\{([^}]+)\}", dump, re.MULTILINE
+        )
+        resumed = matches[0] if len(matches) == 1 else ""
+    if "com.xingin.xhs/" not in resumed:
         return empty
-    block = re.search(r"\* Hist\s+#\d+: ActivityRecord\{" + re.escape(top[1]) + r"\}([^*]+)", dump)
+    block = re.search(
+        r"\* Hist\s+#\d+: ActivityRecord\{" + re.escape(resumed) + r"\}([^*]+)", dump
+    )
     if not block or "state=RESUMED" not in block[1]:
         return empty
     urls = re.findall(r"^\s*Intent \{[^\n]*\bdat=(xhsdiscover://[^\s}]+)", block[1], re.MULTILINE)
     if len(urls) != 1:
         return empty
     gid, seller = native_goods_id(urls[0]), native_seller_id(urls[0])
-    if gid and "GoodsDetail" in top[1]:
+    if gid and "GoodsDetail" in resumed:
         return {"kind": "goods", "platform_id": gid, "method": "resumed_activity_intent_v1"}
-    if seller and "ShopDetail" in top[1]:
+    if seller and "ShopDetail" in resumed:
         return {"kind": "shop", "platform_id": seller, "method": "resumed_activity_intent_v1"}
     return empty
 

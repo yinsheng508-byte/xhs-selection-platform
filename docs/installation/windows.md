@@ -2,7 +2,7 @@
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md)
 
-`platform/windows-ldplayer` 已在 Windows 11、雷电 9、Android 9 上完成原生商品列表小样本验收：关键词“笔记本支架”、`list_only`、目标 2 件，任务与分片均为 `completed`，2 件商品和 2 份响应证据入库，代理和反向端口恢复。该结论只覆盖商品列表路线；默认 `identity_only` 的卖家身份补全仍可能返回 `SELLER_ID_INCOMPLETE`。
+`platform/windows-ldplayer` 已在 Windows 11、雷电 9、Android 9 上完成商品列表、笔记列表、笔记详情和指定笔记评论的小样本验收。每次均核对任务/分片状态、数据库记录、响应证据或评论覆盖、代理及反向端口归还。卖家身份补全没有取得可信卖家 ID，千帆榜单和店铺商品尚未完成验收；详细结果见下方矩阵。
 
 Windows 路线在 `platform/windows-ldplayer` 分支维护；`platform/mac` 保留当前 Mac + MuMu 路线。两条分支从同一发布基线建立。跨平台业务修改应分别验证后再同步，设备路径、锁、进程与抓包依赖按平台实现。
 
@@ -12,17 +12,17 @@ Windows 路线在 `platform/windows-ldplayer` 分支维护；`platform/mac` 保�
 |---|---|---|
 | 浏览已有Web、添加监控、收藏和筛选 | 浏览器访问已部署地址 | 不需要安装模拟器或本地Python |
 | 自己长期运行Web监控 | 推荐独立Linux服务端，Windows用于访问/管理 | 按部署指南重新配置与验收 |
-| 准备手机商品采集 | 雷电本地64位版、独立抓包环境和本机采集代理 | 商品列表 `list_only` 已验收；卖家身份补全仍需按页面核验 |
+| 准备手机采集 | 雷电本地64位版、独立抓包环境和本机采集代理 | 商品列表、笔记及指定笔记评论已做小样本验收；卖家身份补全仍需按页面核验 |
 | 准备千帆榜单采集 | 在雷电准备千帆、小红书与本人登录 | 千帆MuMu适配器尚未替换成雷电 |
 | 希望所有组件都在Windows本机 | 本机 PostgreSQL、API、采集代理和雷电 | 已完成上述小样本；安装和凭据仍需按本机配置 |
 
 ## 与 Mac 路线的差异
 
-本分支对商品采集所需的文件锁、子进程、抓包控制通道、证据路径和页面识别做了 Windows 适配。其他设备路线的状态如下：
+本分支对手机采集所需的文件锁、子进程、抓包控制通道、证据路径和页面识别做了 Windows 适配。其他设备路线的状态如下：
 
 | 限制 | 相关位置 | 影响 |
 |---|---|---|
-| 文件锁与设备子进程 | core/filelock.py、mobile/device/session.py | 商品采集已用雷电实例实测 |
+| 文件锁与设备子进程 | core/filelock.py、mobile/device/session.py | 商品、笔记、评论采集已用雷电实例实测 |
 | 抓包依赖与控制通道 | mobile/capture/runtime-requirements-windows.lock、mobile/capture/ipc.py | 使用独立 Windows 抓包环境和本机认证控制通道 |
 | MuMu工具路径固定 | mobile/rankings/device.py | 千帆榜单尚未完成雷电端到端验收 |
 | macOS服务管理 | scripts/dev | Windows 上按本机服务方式运行 API 和数据库 |
@@ -121,7 +121,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-ins
 - ADB是否正常；证书/抓包是否已经在本人环境完成验证。
 - 本项目的文件锁、进程、依赖和千帆设备适配尚缺什么。
 
-完成商品采集时，以任务和分片均为 `completed`、服务端收据和数据库商品记录、证据路径、模拟器回到首页、ADB 代理及 reverse 恢复为空作为验收项。当前 `identity_only` 缺卖家身份时会保留已采商品并标为部分完成；不要将其误报为完整成功。千帆榜单仍需单独验收。
+完成采集时，以任务和分片均为 `completed`、服务端收据和数据库记录、证据路径、模拟器回到首页、ADB 代理及 reverse 恢复为空作为验收项。当前 `identity_only` 缺卖家身份时会保留已采商品并标为部分完成；不要将其误报为完整成功。千帆榜单仍需单独验收。
+
+### 本机小样本验收记录（2026-12-07）
+
+使用已登录的小红书、雷电 9 的 Android 9 实例、Windows 原生 Python/API/PostgreSQL 和独立抓包环境。关键词样本为“笔记本支架”及“笔记本电脑支架”。这些结果说明下表中的**具体路线**可运行，不代表长时间采集或其他账号、App 版本已通过。
+
+| 路线 | 结果 | 核对依据 |
+|---|---|---|
+| `collect_goods`，`list_only`，目标 2 | 通过 | 任务 `cbd24d9c-6817-4967-ab12-9d82255a554f` 完成；2 件商品、2 份响应证据、服务端收据；代理与 reverse 已归还 |
+| `collect_notes`，列表目标 1 | 通过 | 任务 `23fbac07-7cdb-4464-8561-2924d868cfa8` 完成；1 条笔记、1 条新命中及响应证据；覆盖当前 `edith.xiaohongshu.com` 搜索域名 |
+| `collect_notes`，列表目标 1、`detail_top=1` | 通过 | 任务 `69a250e7-d784-4827-8740-ecdd062eb917` 完成；1 条详情成功，3 份证据，详情级别为 `detail` |
+| `collect_note_comments`，指定 1 条笔记 | 通过 | 任务 `38fa8393-df46-4316-b579-75e4cae631ff` 完成；11 条根评论、16 条回复，覆盖 1 条笔记；代理与 reverse 已归还 |
+| `collect_goods`，默认 `identity_only` | 部分完成 | 任务保留 2 件商品，但卖家 ID 未核实；当前“店铺”入口打开用户主页，不能把用户 ID 当卖家 ID |
+| `collect_shop_goods` | 未验收 | 缺可信卖家 ID，不能安全创建有意义的店铺任务 |
+| 千帆榜单、双设备、长期排期、断点/停止/重启恢复 | 未验收 | 千帆设备适配器仍固定 MuMu 路径；这些场景没有本轮端到端结果 |
+
+上述已通过任务的分片也均完成，收件箱无待发记录；每次收尾均核对模拟器回到小红书首页、ADB 代理为空、reverse 列表为空。评论数量为接口实际返回页的记录数，任务上限 `root_limit=1` 不等于数据库只写入 1 条评论。
 
 ## Windows 用户怎样使用 Web
 
@@ -135,8 +151,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-ins
 
 若选择WSL2/Docker Desktop，先按[Docker官方Windows安装文档](https://docs.docker.com/desktop/setup/install/windows-install/)核对系统要求与后端设置；Linux命令在对应Linux环境执行，PowerShell检测雷电仍在Windows执行。项目现有compose服务为Linux镜像，不能切成Windows容器理解为已完成适配。虚拟化兼容性、浏览器、文件权限、网络和采样都需单独验证。
 
-## 什么时候才能称为 Windows 雷电版可用
+## 剩余验收顺序
 
-需要正式完成设备发现、锁/进程控制、平台依赖、代理归还、未知动作停止等适配，并至少验证：单设备有限商品入库、千帆固定流程、断点恢复、停止清理、账号限制、重启连接与数据正确性。现在的环境准备文档不替代这些验收。
-
-本轮文档不会交付或暗示这些能力已经完成。后续适配应在独立任务中开发，并在真实Windows雷电环境留下验证结果。
+先在当前 App 版本找到能证明卖家 ID 的店铺详情入口，再验收 `identity_only` 和 `collect_shop_goods`。千帆榜单需将固定 MuMu 工具路径及实例发现改为雷电后独立验证。双设备、长期排期、断点恢复、停止清理、账号限制和重启恢复要分别留下任务、数据和资源归还结果，才可扩展本页的通过范围。
