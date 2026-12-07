@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import secrets
 import socket
 import subprocess
 import time
@@ -44,12 +45,12 @@ class ManagedCapture:
         if not interpreter.is_file():
             raise CaptureError("interpreter_missing", "validation")
         self.interpreter = str(interpreter)
-        self.confdir = Path(confdir).resolve(strict=True)
+        self.confdir = private_directory(Path(confdir).resolve(strict=True))
         ca = self.confdir / "mitmproxy-ca.pem"
         if (
             not ca.is_file()
             or ca.is_symlink()
-            or ca.stat().st_mode & 0o077
+            or (os.name != "nt" and ca.stat().st_mode & 0o077)
             or (self.confdir / "config.yaml").exists()
         ):
             raise CaptureError("existing_private_ca_required", "validation")
@@ -58,6 +59,7 @@ class ManagedCapture:
         state = private_directory(state_directory)
         self.directory = private_directory(state / ("run-" + uuid.uuid4().hex[:12]))
         self.instance_id = str(uuid.uuid4())
+        self.control_key = secrets.token_hex(32)
         self.started = False
         self.lease = ProxyLease(backend, port, directory=state)
         self.supervisor = Supervisor(
@@ -136,6 +138,7 @@ class ManagedCapture:
             self.directory / "config.json",
             {
                 "instance_id": self.instance_id,
+                "control_key": self.control_key,
                 "context": asdict(context),
                 "lease_valid_until": deadline,
                 "scope_until": now + self.seconds,
@@ -162,7 +165,8 @@ class ManagedCapture:
             raise
 
     def call(self, method, payload=None, *, timeout=5):
-        return call(self.directory / "control.sock", method, payload, timeout=timeout)
+        return call(self.directory / "control.sock", method, payload, timeout=timeout,
+                    authkey=self.control_key)
 
     def stop(self):
         self.supervisor.stop()

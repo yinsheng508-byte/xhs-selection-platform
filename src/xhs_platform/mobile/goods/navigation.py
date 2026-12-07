@@ -100,6 +100,11 @@ class Actions:
                     and bounds[2] - bounds[0] > obs["size"][0] * 0.4
                 ):
                     candidates.append(node.get("text"))
+            if not candidates and _returns < 3:
+                # A scrolled results page can hide the search field. Back is
+                # safe from this recognized page and returns to search input.
+                self.step("app.back")
+                return self.search(keyword, sort, _returns + 1, result_page)
             if len(candidates) != 1:
                 raise CoreError("SEARCH_TARGET_AMBIGUOUS", "technical")
             self.step(

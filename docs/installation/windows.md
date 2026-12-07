@@ -1,8 +1,8 @@
-# Windows 指南：雷电连接与采集适配范围
+# Windows 指南：雷电连接与商品采集
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md)
 
-**当前没有已完成适配的Windows雷电采集版。** 这份文档帮助你选路线、让AI准备工具与雷电、核对ADB，并明确下一步。它不把“安装好雷电”当作“本项目已能采集”。
+`platform/windows-ldplayer` 已在 Windows 11、雷电 9、Android 9 上完成原生商品列表小样本验收：关键词“笔记本支架”、`list_only`、目标 2 件，任务与分片均为 `completed`，2 件商品和 2 份响应证据入库，代理和反向端口恢复。该结论只覆盖商品列表路线；默认 `identity_only` 的卖家身份补全仍可能返回 `SELLER_ID_INCOMPLETE`。
 
 Windows 路线在 `platform/windows-ldplayer` 分支维护；`platform/mac` 保留当前 Mac + MuMu 路线。两条分支从同一发布基线建立。跨平台业务修改应分别验证后再同步，设备路径、锁、进程与抓包依赖按平台实现。
 
@@ -12,23 +12,22 @@ Windows 路线在 `platform/windows-ldplayer` 分支维护；`platform/mac` 保�
 |---|---|---|
 | 浏览已有Web、添加监控、收藏和筛选 | 浏览器访问已部署地址 | 不需要安装模拟器或本地Python |
 | 自己长期运行Web监控 | 推荐独立Linux服务端，Windows用于访问/管理 | 按部署指南重新配置与验收 |
-| 准备手机商品采集 | 推荐雷电本地64位版；先做环境与ADB检测 | 原生采集运行适配待完成 |
+| 准备手机商品采集 | 雷电本地64位版、独立抓包环境和本机采集代理 | 商品列表 `list_only` 已验收；卖家身份补全仍需按页面核验 |
 | 准备千帆榜单采集 | 在雷电准备千帆、小红书与本人登录 | 千帆MuMu适配器尚未替换成雷电 |
-| 希望所有组件都在Windows本机 | 可评估WSL2/Docker Linux服务加Windows雷电 | 本仓尚无该组合端到端验收 |
+| 希望所有组件都在Windows本机 | 本机 PostgreSQL、API、采集代理和雷电 | 已完成上述小样本；安装和凭据仍需按本机配置 |
 
-## 为什么不能直接照 Mac 的命令运行
+## 与 Mac 路线的差异
 
-当前固定源码中存在以下真实限制：
+本分支对商品采集所需的文件锁、子进程、抓包控制通道、证据路径和页面识别做了 Windows 适配。其他设备路线的状态如下：
 
 | 限制 | 相关位置 | 影响 |
 |---|---|---|
-| 直接导入POSIX `fcntl` | outbox/store.py、mobile/device/session.py、rankings/store.py等 | Windows原生Python不具备相同模块，部分CLI导入即可受阻 |
-| MuMu工具路径固定 | mobile/rankings/device.py | 千帆不能通过普通collector.json切成雷电 |
-| POSIX进程与句柄管理 | mobile/device/session.py、rankings/runner.py | 子进程传递、锁与收尾需要正式适配 |
-| Mac专用抓包依赖 | mobile/capture/runtime-requirements.lock | 不能原封不动当Windows依赖锁使用 |
-| macOS服务管理 | core/runtime.py、scripts/dev | launchd启动方式不适用Windows |
+| 文件锁与设备子进程 | core/filelock.py、mobile/device/session.py | 商品采集已用雷电实例实测 |
+| 抓包依赖与控制通道 | mobile/capture/runtime-requirements-windows.lock、mobile/capture/ipc.py | 使用独立 Windows 抓包环境和本机认证控制通道 |
+| MuMu工具路径固定 | mobile/rankings/device.py | 千帆榜单尚未完成雷电端到端验收 |
+| macOS服务管理 | scripts/dev | Windows 上按本机服务方式运行 API 和数据库 |
 
-`monitor_ua_platform=Windows`只是浏览器请求平台配置，不是Windows设备适配开关。WSL2能提供Linux的文件锁环境，但不会自动解决Windows进程、路径、ADB连接、代理和资源锁的一致性。
+`monitor_ua_platform=Windows`只是浏览器请求平台配置，不是设备适配开关。Mac 与 Windows 分支分别验证，再同步跨平台业务修改。
 
 ## 第一步：让 AI 检测 Windows 工具
 
@@ -97,7 +96,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-pre
 
 `adb devices` 可能同时显示 `emulator-5554` 与 `127.0.0.1:5555`。这两个 serial 在某些雷电版本中指向同一个实例；请用 Android `boot_id` 核对，不要把它们当作两台设备。运行任务时始终明确指定一个 serial。
 
-如需验证本项目设备驱动依赖，可在独立 Python 3.12 虚拟环境中安装 `src/xhs_platform/mobile/device/requirements.txt`，再对预检返回的 serial 调用 `uiautomator2.connect(serial).info` 和 `app_current()`。这只证明 Android UI 通道可用；它不安装抓包证书，也不代表采集执行器已经通过 Windows 适配。
+主 Python 3.12 环境安装项目和 `src/xhs_platform/mobile/device/requirements.txt`；另建独立抓包环境，安装 `src/xhs_platform/mobile/capture/runtime-requirements-windows.lock`。不能把 Mac 专用锁文件用于 Windows。预检只验证设备连接，完整采集还需要 API、数据库、登录状态和抓包 CA。
+
+### 抓包 CA 与重启后的恢复
+
+首次使用时，为该雷电实例启用 root 并重启；用独立抓包环境的 mitmproxy 在私有目录生成 CA，确认 CA 来源是本机当前抓包环境。随后运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-install-ca.ps1 `
+  -InstallDir '<雷电安装目录>' -Index 0 `
+  -CaCertPath '<私有抓包目录>\mitmproxy-ca-cert.pem' `
+  -CapturePython '<独立抓包环境>\Scripts\python.exe'
+```
+
+脚本只操作指定实例，核对 root、从证书计算 Android 文件名，将当前系统证书和这张 CA 复制到私有暂存目录，再把目录运行时挂载到 Android 系统信任目录。**模拟器重启后挂载会消失，需重新运行脚本。** 它不会清空 App 数据或替换系统镜像。验收时还要实际确认代理下 HTTPS 与小红书目标响应可用，不能只检查证书文件存在。
 
 ## 第四步：保存环境准备结果
 
@@ -109,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/ldplayer-pre
 - ADB是否正常；证书/抓包是否已经在本人环境完成验证。
 - 本项目的文件锁、进程、依赖和千帆设备适配尚缺什么。
 
-**到这里通过的结论是“Windows雷电环境准备与只读检测完成”。** 不应填写“商品采集通过”或“千帆报告通过”，也不应默默修改源码去尝试绕过上述限制。
+完成商品采集时，以任务和分片均为 `completed`、服务端收据和数据库商品记录、证据路径、模拟器回到首页、ADB 代理及 reverse 恢复为空作为验收项。当前 `identity_only` 缺卖家身份时会保留已采商品并标为部分完成；不要将其误报为完整成功。千帆榜单仍需单独验收。
 
 ## Windows 用户怎样使用 Web
 

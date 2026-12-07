@@ -54,19 +54,20 @@ if ($listeners.Count -ne 1) {
 }
 $port = [int]$listeners[0].LocalPort
 $serial = "127.0.0.1:$port"
-$connect = & $adb connect $serial 2>&1
-if ($LASTEXITCODE -ne 0) { throw "ADB connect failed: $connect" }
-$devices = @(& $adb devices -l)
-if (-not ($devices | Where-Object { $_ -match "^$([regex]::Escape($serial))\s+device\b" })) {
-    throw "ADB did not report $serial as a ready device."
-}
-
-$bootId = (& $adb -s $serial shell cat /proc/sys/kernel/random/boot_id).Trim()
-$booted = (& $adb -s $serial shell getprop sys.boot_completed).Trim()
-$android = (& $adb -s $serial shell getprop ro.build.version.release).Trim()
-if ($LASTEXITCODE -ne 0 -or $bootId -notmatch '^[0-9a-f-]{36}$' -or $booted -ne '1') {
-    throw "Android is not ready on $serial."
-}
+$deadline = (Get-Date).AddSeconds(90)
+$ready = $false
+do {
+    & $adb connect $serial 2>&1 | Out-Null
+    $devices = @(& $adb devices -l)
+    if ($devices | Where-Object { $_ -match "^$([regex]::Escape($serial))\s+device\b" }) {
+        $bootId = ((& $adb -s $serial shell cat /proc/sys/kernel/random/boot_id 2>$null) -join '').Trim()
+        $booted = ((& $adb -s $serial shell getprop sys.boot_completed 2>$null) -join '').Trim()
+        $android = ((& $adb -s $serial shell getprop ro.build.version.release 2>$null) -join '').Trim()
+        $ready = $bootId -match '^[0-9a-f-]{36}$' -and $booted -eq '1' -and $android
+    }
+    if (-not $ready) { Start-Sleep -Seconds 2 }
+} until ($ready -or (Get-Date) -ge $deadline)
+if (-not $ready) { throw "Android did not finish booting on $serial within 90 seconds." }
 $xhsPath = @(& $adb -s $serial shell pm path com.xingin.xhs)
 $xhsInstalled = [bool]($xhsPath | Where-Object { $_ -match '^package:' })
 if ($OpenXhs) {

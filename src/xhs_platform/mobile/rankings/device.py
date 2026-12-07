@@ -1,6 +1,6 @@
 """Single MuMu-1 writer, native controls only; no screenshots or OCR."""
 
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os

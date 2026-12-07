@@ -12,16 +12,16 @@
 | 只跑千帆榜单 | 不需要 | 不需要 | 需要 | [Mac + MuMu](macos.md#只安装千帆榜单) |
 | 手机商品/笔记采集 | 需要 | 可选 | 需要 | [Mac 本地安装](macos.md) |
 | 自建 Web 监控 | 需要 | 需要 | 不需要 Android；需要 Chromium | [Linux 部署](../deployment.md) |
-| Windows 雷电采集准备 | 先做环境评估 | 按需 | 雷电与 ADB 可准备 | [Windows 指南](windows.md)，产品适配待完成 |
+| Windows 雷电商品列表采集 | 需要 | 按需 | 雷电与独立抓包环境 | [Windows 指南](windows.md)，`list_only` 已验收 |
 
 千帆榜单和 Web 销量榜是两个模块。前者来自 App 账号榜和店铺前三；后者来自自己的监控事实与已发布数据版。
 
 ## 2. 平台支持以当前源码为准
 
 - **Mac：** 本地手机采集、千帆按 MuMu 路线使用；新机器需要重新完成设备、证书和有限样本验证。
-- **Windows：** 推荐雷电作为后续采集模拟器。当前原生程序含 `fcntl`、POSIX 进程操作、Mac 专用依赖及 MuMu 固定路径，未提供可直接运行的雷电采集版。
+- **Windows：** `platform/windows-ldplayer` 的雷电商品列表 `list_only` 已完成 2 件小样本端到端验收。默认 `identity_only` 的卖家身份补全、千帆榜单和其他任务类型仍需分别验证。
 - **Linux：** Web/API/Worker/scheduler 的服务端路线。Android 模拟器不是 Web 监控的前提。
-- **WSL2 / Docker Desktop：** 可以作为 Linux 环境准备方案，但不是已经验收的“Windows + 雷电全链路”。不能把 WSL 里的 Python 路径和 Windows 的 adb.exe 混用后直接宣称适配完成。
+- **WSL2 / Docker Desktop：** 可以作为 Linux 服务环境准备方案；本次商品列表验收使用的是 Windows 原生 Python、PostgreSQL 与雷电。不要混用 WSL 的 Python 路径与 Windows 的 adb.exe。
 
 当前没有 `.exe`、`.msi`、`.dmg` 安装包，Release 记录的是源码快照。不要在 Releases 页面寻找并不存在的桌面安装器。
 

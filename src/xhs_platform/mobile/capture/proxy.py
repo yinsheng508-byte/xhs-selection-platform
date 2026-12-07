@@ -1,7 +1,8 @@
 """Device resource ownership, durable intent journal and exact proxy restoration."""
 
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
+import getpass
 import json
 import os
 import re
@@ -28,7 +29,16 @@ def private_directory(path):
     if path.is_symlink():
         raise CaptureError("unsafe_directory")
     path.mkdir(parents=True, mode=0o700, exist_ok=True)
-    if path.stat().st_mode & 0o077:
+    if os.name == "nt":
+        user = getpass.getuser()
+        result = subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/remove:g", "*S-1-1-0",
+             "*S-1-5-11", "*S-1-5-32-545", "/grant:r", f"{user}:(OI)(CI)F"],
+            capture_output=True, text=True, check=False,
+        )
+        if result.returncode:
+            raise CaptureError("unsafe_directory")
+    elif path.stat().st_mode & 0o077:
         raise CaptureError("unsafe_directory")
     return path
 
@@ -43,11 +53,12 @@ def atomic_json(path, payload):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
-        directory_fd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        if os.name != "nt":
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -55,7 +66,8 @@ def atomic_json(path, payload):
 def read_private_json(path, limit=65536):
     path = Path(path)
     try:
-        if path.is_symlink() or path.stat().st_mode & 0o077 or path.stat().st_size > limit:
+        if (path.is_symlink() or (os.name != "nt" and path.stat().st_mode & 0o077)
+                or path.stat().st_size > limit):
             raise CaptureError("invalid_journal")
         return json.loads(path.read_bytes())
     except (ValueError, OSError):
@@ -99,9 +111,11 @@ class ResourceLock:
     def acquire(self):
         if self.fd is not None:
             raise CaptureError("resource_busy", "conflict")
-        self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        if self.path.is_symlink():
+            raise CaptureError("invalid_lock")
+        self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            if os.fstat(self.fd).st_mode & 0o077:
+            if os.name != "nt" and os.fstat(self.fd).st_mode & 0o077:
                 raise CaptureError("invalid_lock")
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except (OSError, CaptureError):

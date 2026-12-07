@@ -1,7 +1,7 @@
 """Single macOS launchd authority for this checkout's bootstrap processes."""
 
 import argparse
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os

@@ -1,6 +1,6 @@
 """Private request receipts and references, never a business store."""
 
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os

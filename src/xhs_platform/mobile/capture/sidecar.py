@@ -143,7 +143,7 @@ async def run(directory):
         connection_strategy="lazy",
         block_global=True,
     )
-    control = Control(directory / "control.sock", dispatch)
+    control = Control(directory / "control.sock", dispatch, authkey=config.get("control_key"))
     control.start()
     master.addons.add(processing)
 

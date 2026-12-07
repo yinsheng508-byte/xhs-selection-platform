@@ -1,6 +1,6 @@
 """Private run journal; deliberately never imports the central DB configuration."""
 
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os

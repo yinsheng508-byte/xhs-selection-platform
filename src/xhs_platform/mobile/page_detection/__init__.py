@@ -42,10 +42,14 @@ def detect(observation):
     if activity == 'com.xingin.search_agent_page.SearchAgentPageActivity' and '问一问' in labels and any('接着问' in label for label in labels):
         result.update(page_type='search_assistant', reasons=['search_assistant_activity', 'question_ui'])
     elif 'Search' in activity:
-        if ('商品' in selected and {'综合', '销量'} <= labels
+        goods_ready = ({'综合', '销量'} <= labels
+                       or '综合' in selected and any('已售' in x for x in labels))
+        scrolled_goods = (sum('已售' in x for x in labels) >= 2
+                          and any(x.startswith('¥') for x in labels))
+        if ('商品' in selected and goods_ready or scrolled_goods
                 or nav_goods and {'搜索', '返回'} <= labels):
             result.update(page_type='search_goods_results', reasons=['search_activity', 'selected_goods_navigation', 'search_or_sort_controls'],
-                          content_state='network_error' if network_error else ('ready' if {'综合', '销量'} <= labels else 'loading'))
+                          content_state='network_error' if network_error else ('ready' if goods_ready or scrolled_goods else 'loading'))
         elif selected & {'笔记', '全部', '图文', '视频'} and not ('商品' in selected):
             result.update(page_type='search_notes_results', reasons=['search_activity', 'selected_notes_tab'])
         elif any('EditText' in n.get('class', '') and (n.get('focused') == 'true'

@@ -199,18 +199,27 @@ class MobileTools:
         s.rpc(action, payload, deadline)
         result.effect_state = 'dispatched'
         if expected_page:
-            after = self._observe(deadline)
-            result.observation_id = after['observation_id']
             if action in {'app.goods', 'app.note'}:
                 # Android acknowledges am start before the Activity is visible.
-                # Poll the postcondition under this same deadline; never dispatch twice.
+                # Focus can also change while an observation is read. Poll only
+                # observations under this same deadline; never dispatch twice.
                 for _ in range(120):
-                    if after['page']['page_type'] == expected_page:
-                        break
-                    if after['page']['page_type'] == 'risk_challenge':
-                        self._safe_page(after)
+                    try:
+                        after = self._observe(deadline)
+                    except MobileError as exc:
+                        if exc.code not in {'OBSERVATION_INCONSISTENT', 'SCREEN_UNAVAILABLE'}:
+                            raise
+                    else:
+                        result.observation_id = after['observation_id']
+                        if after['page']['page_type'] == expected_page:
+                            break
+                        if after['page']['page_type'] == 'risk_challenge':
+                            self._safe_page(after)
                     time.sleep(min(.2, deadline.remaining()))
-                    after = self._observe(deadline)
+                else:
+                    raise MobileError('POSTCONDITION_FAILED', 'Requested page not reached', 'action')
+            else:
+                after = self._observe(deadline)
                 result.observation_id = after['observation_id']
             if after['page']['page_type'] != expected_page:
                 raise MobileError('POSTCONDITION_FAILED', 'Requested page not reached', 'action')

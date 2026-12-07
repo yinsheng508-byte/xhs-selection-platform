@@ -249,11 +249,11 @@ def main():
                 config.device_id,
                 factory,
                 evidence_root=config.evidence_root / "responses",
-                evidence_prefix=str(
+                evidence_prefix=(
                     (config.evidence_root / "responses")
                     .absolute()
                     .relative_to((Path.cwd() / "data/evidence").resolve())
-                ),
+                ).as_posix(),
                 progress=lambda value: progress(value | {"mode": "goods_collection"}),
             )
             if config.campaign_context:

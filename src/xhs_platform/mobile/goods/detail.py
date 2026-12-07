@@ -342,7 +342,7 @@ class Detail:
                 )
                 meta = {
                     "kind": "goods_detail_ui_projection",
-                    "relative_path": str(path.relative_to(self.pub.evidence_root)),
+                    "relative_path": path.relative_to(self.pub.evidence_root).as_posix(),
                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                     "size_bytes": path.stat().st_size,
                     "captured_at": at.isoformat(),

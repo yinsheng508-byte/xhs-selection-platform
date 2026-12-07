@@ -6,7 +6,7 @@
 
 在正常小红书App中搜索和浏览，收集商品、笔记、店铺商品或评论资料，保留来源与证据，供后续查询和选品。它解决“先发现和整理对象”的问题；每天持续跟踪已知链接属于[Web监控](web-workbench.md)。
 
-当前本地路线为Mac + MuMu。Windows推荐雷电，但需要先完成项目适配，不能直接照本页启动执行器。
+本地路线分为 Mac + MuMu 和 Windows + 雷电。Windows 分支已验收商品列表 `list_only` 的 2 件小样本采集；默认 `identity_only` 的卖家身份补全及其他任务类型还需分别核验。Windows 的环境与证书步骤见[雷电指南](../installation/windows.md)。
 
 ## 运行前需要什么
 

@@ -78,7 +78,7 @@ def _evidence(pub, gid, item, proof, seller):
         {
             "evidence_ref": {
                 "kind": "goods_seller_identity_projection",
-                "relative_path": str(path.relative_to(pub.evidence_root)),
+                "relative_path": path.relative_to(pub.evidence_root).as_posix(),
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "size_bytes": path.stat().st_size,
                 "captured_at": at.isoformat(),
