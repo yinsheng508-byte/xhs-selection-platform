@@ -48,7 +48,7 @@ npm install --global pnpm@11.2.2
 仓库公开，直接 clone，不需要登录 GitHub。
 
 ```sh
-git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
+git clone --branch platform/mac https://github.com/yinsheng508-byte/xhs-selection-platform.git
 cd xhs-selection-platform
 ./scripts/mac/setup.sh --with-capture
 ```

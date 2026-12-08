@@ -13,7 +13,7 @@
 | 商品采集（列表、卖家身份补全）、笔记列表与详情、指定笔记评论、店铺商品 | ✅ 已在 Windows 11 + 雷电 9（Android 9）真实小样本验证 |
 | 本机 API / Web 工作台 / PostgreSQL | ✅ |
 | 千帆榜单 | ⚠️ 雷电实例发现、设备锁、抓包子进程已适配；登录千帆后的完整榜单流程待验收 |
-| 两台雷电同时采集 | ⚠️ 两个槽位可以并行启动、互不影响；同时完成采集待验收 |
+| 两台雷电同时采集 | ✅ 已在 Windows 分支完成商品与笔记并行小样本验收；详细记录见该分支文档 |
 
 ## 第一步：安装基础工具
 
@@ -36,7 +36,7 @@ PostgreSQL 16 从[官网](https://www.postgresql.org/download/windows/)下载安
 ## 第二步：下载源码并运行安装脚本
 
 ```powershell
-git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
+git clone --branch platform/windows-ldplayer https://github.com/yinsheng508-byte/xhs-selection-platform.git
 cd xhs-selection-platform
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -WithCapture
 ```
