@@ -2,7 +2,7 @@
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md) · [平台选择](README.md) · [手机采集手册](../features/mobile-collection.md)
 
-适用：Windows 10/11 64 位，在本机运行手机采集、千帆榜单或 Web 工作台。代码与 Mac 是同一份，程序会自动切换 Windows 下的文件锁、子进程和抓包控制通道；你只需要按本页使用 Windows 专用脚本。
+适用：Windows 10/11 64 位，在本机运行手机采集、千帆榜单或 Web 工作台。`platform/windows-ldplayer` 与 Mac 路线共享核心代码，并单独维护雷电适配；程序会自动切换 Windows 下的文件锁、子进程和抓包控制通道。
 
 **只访问老师已部署的 Web 网站时，不需要本页安装。**
 
@@ -36,7 +36,7 @@ PostgreSQL 16 从[官网](https://www.postgresql.org/download/windows/)下载安
 ## 第二步：下载源码并运行安装脚本
 
 ```powershell
-git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
+git clone --branch platform/windows-ldplayer https://github.com/yinsheng508-byte/xhs-selection-platform.git
 cd xhs-selection-platform
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -WithCapture
 ```
