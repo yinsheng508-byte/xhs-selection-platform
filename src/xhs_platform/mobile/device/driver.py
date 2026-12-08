@@ -11,10 +11,29 @@ from .protocol import MobileError
 def primary_display(output):
     displays = list(re.finditer(r"^[ \t]*Display: mDisplayId=(\d+)\b[^\n]*$", output, re.MULTILINE))
     primary = [i for i, match in enumerate(displays) if match[1] == '0']
-    if len(primary) != 1:
+    if not primary:
         raise MobileError('OBSERVATION_INCONSISTENT', 'A unique primary display is required', 'observation')
-    i = primary[0]
-    return output[displays[i].end():displays[i+1].start() if i+1 < len(displays) else len(output)]
+    blocks = [output[displays[i].end():displays[i+1].start() if i+1 < len(displays) else len(output)]
+              for i in primary]
+    if len(blocks) == 1:
+        return blocks[0]
+    # Some LDPlayer window dumps repeat the same display section. Accept the
+    # copy carrying current focus only when every copy agrees on geometry and
+    # all reported foreground activities agree. Any disagreement is ambiguous.
+    frames = [re.findall(r"^\s*DisplayFrames w=(\d+) h=(\d+) r=(\d+)\s*$", block,
+                         re.MULTILINE) for block in blocks]
+    sizes = [re.findall(r'\bcur=(\d+)x(\d+)\b', block) for block in blocks]
+    focus = re.findall(r"^\s*mCurrentFocus=Window\{[^\n{}]*?\s+"
+                       r"([A-Za-z0-9_.$]+)/([A-Za-z0-9_.$]+)\}\s*$", output, re.MULTILINE)
+    if (any(len(value) != 1 for value in frames + sizes)
+            or len(set(tuple(value[0]) for value in frames)) != 1
+            or len(set(tuple(value[0]) for value in sizes)) != 1
+            or len(focus) != len(primary) or len(set(focus)) != 1):
+        raise MobileError('OBSERVATION_INCONSISTENT', 'Repeated display sections disagree', 'observation')
+    focused = [block for block in blocks if 'mCurrentFocus=' in block]
+    if len(focused) != 1:
+        raise MobileError('OBSERVATION_INCONSISTENT', 'Current focus is ambiguous', 'observation')
+    return focused[0]
 
 
 def focused_current(output):
@@ -29,6 +48,11 @@ def focused_current(output):
 
 
 def display_state(output):
+    state = display_geometry(output)
+    return {'current': focused_current(output), **state}
+
+
+def display_geometry(output):
     block = primary_display(output)
     frames = re.findall(r"^\s*DisplayFrames w=(\d+) h=(\d+) r=(\d+)\s*$", block, re.MULTILINE)
     if len(frames) != 1:
@@ -39,7 +63,16 @@ def display_state(output):
         raise MobileError('SCREEN_UNAVAILABLE', 'Current display dimensions disagree', 'observation')
     if not (0 < width <= 10000 and 0 < height <= 10000 and 0 <= rotation <= 3):
         raise MobileError('SCREEN_UNAVAILABLE', 'Invalid current display frame', 'observation')
-    return {'current': focused_current(output), 'size': [width, height], 'rotation': rotation}
+    return {'size': [width, height], 'rotation': rotation}
+
+
+def window_focus(output):
+    focus_lines = re.findall(r"^\s*mCurrentFocus=[^\n]*$", output, re.MULTILINE)
+    focus = re.findall(r"^\s*mCurrentFocus=Window\{[^\n{}]*?\s+"
+                       r"([A-Za-z0-9_.$]+)/([A-Za-z0-9_.$]+)\}\s*$", output, re.MULTILINE)
+    if len(focus_lines) != 1 or len(focus) != 1:
+        raise MobileError('OBSERVATION_INCONSISTENT', 'A unique current focus is required', 'observation')
+    return {'package': focus[0][0], 'activity': focus[0][1]}
 
 
 def execute(device, adb_path, serial, op, params, emit, *, audit=None):
@@ -51,7 +84,8 @@ def execute(device, adb_path, serial, op, params, emit, *, audit=None):
         family = args[0] if args and args[0] in {"input", "am", "dumpsys", "cat", "pm", "pidof", "cmd"} else "other"
         try:
             r = subprocess.run([adb_path, "-s", serial, "shell", *args], capture_output=True,
-                               check=False, timeout=left, text=True)
+                               check=False, timeout=left, text=True, encoding="utf-8",
+                               errors="replace")
         except subprocess.TimeoutExpired:
             raise MobileError("ACTION_TIMEOUT", "Native command deadline exceeded", "timeout",
                               details={"command_family": family, "failure_kind": "timeout"}) from None
@@ -64,10 +98,16 @@ def execute(device, adb_path, serial, op, params, emit, *, audit=None):
         return r.stdout.strip()
 
     def screen():
-        # Focus and geometry must come from the same current primary display.
-        # Android 9 places mCurrentFocus in the window root, outside the
-        # "displays" section. The full dump keeps focus and geometry together.
-        return display_state(shell('dumpsys', 'window'))
+        # LDPlayer may append a stale window dump to the unqualified command.
+        # Read the two focused subcommands, bracketing geometry with the same
+        # current focus so a foreground transition cannot be misattributed.
+        before = window_focus(shell('dumpsys', 'window', 'windows'))
+        geometry = display_geometry(shell('dumpsys', 'window', 'displays'))
+        after = window_focus(shell('dumpsys', 'window', 'windows'))
+        if before != after:
+            raise MobileError('OBSERVATION_INCONSISTENT', 'Foreground changed during geometry read',
+                              'observation')
+        return {'current': after, **geometry}
 
     def current():
         return screen()['current']

@@ -262,9 +262,15 @@ class MobileTools:
         result.effect_state = 'dispatched' if response.get('dispatched') else 'not_dispatched'
         self.session.last_observation = None
         for _ in range(60):
-            after = self._observe(deadline)
+            try:
+                after = self._observe(deadline)
+            except MobileError as exc:
+                if exc.code not in ('OBSERVATION_INCONSISTENT', 'SCREEN_UNAVAILABLE'):
+                    raise
+                time.sleep(min(.2, deadline.remaining()))
+                continue
             foreground = after['after'].get('package') == PACKAGE
-            if after['consistent'] and foreground == (action != 'app.background'):
+            if after['consistent'] and foreground == (action not in ('app.background', 'app.stop')):
                 result.postcondition = 'satisfied'
                 if result.effect_state == 'dispatched':
                     result.effect_state = 'verified'

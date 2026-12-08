@@ -14,11 +14,9 @@ class Actions:
     def step(self, name, _popup_retry=False, **params):
         if self.lease:
             self.lease.check()
-        timeout = (
-            20
-            if name in ("device.connect", "app.open", "app.foreground", "app.shop", "app.goods", "app.note", "app.launch")
-            else 10
-        )
+        timeout = (45 if name == "app.launch" else
+                   20 if name in ("device.connect", "app.open", "app.foreground", "app.shop", "app.goods", "app.note")
+                   else 10)
         timeout = getattr(self, "action_timeout", timeout)
         if self.budget:
             self.budget.before(name)
@@ -157,7 +155,16 @@ class Actions:
             self.step("app.tap", selector={"text": label, "className": "android.widget.TextView"})
             obs = self.step("ui.dump")
             if any(n.get("text") == "收起" for n in ET.fromstring(obs["xml"]).iter("node")):
-                self.step("app.tap", selector={"text": "收起"})
+                try:
+                    self.step("app.tap", selector={"text": "收起"})
+                except CoreError as exc:
+                    if exc.error.code != "TARGET_NOT_FOUND":
+                        raise
+                    fresh = self.step("ui.dump")
+                    if (fresh["page"]["page_type"] != result_page
+                            or any(n.get("text") == "收起"
+                                   for n in ET.fromstring(fresh["xml"]).iter("node"))):
+                        raise
         return self.step("ui.dump")
 
     def swipe(self, result_page="search_goods_results"):
