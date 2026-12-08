@@ -10,7 +10,7 @@
 
 ## 构建固定制品
 
-在仓库根目录、干净工作区构建。使用公开仓库自己的完整提交 SHA 标记未来发布；`SOURCE_BASELINE.json.source_revision` 是这次源码的原始溯源标识，两者不可混用。
+在仓库根目录、干净工作区构建。使用本仓库的完整提交 SHA 标记每次发布。
 
 ```sh
 REVISION=$(git rev-parse HEAD)

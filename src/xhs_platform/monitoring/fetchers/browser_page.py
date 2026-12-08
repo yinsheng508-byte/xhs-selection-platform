@@ -49,8 +49,8 @@ class BrowserPageTransport:
         access_state=None,
         session_seconds=1800,
     ):
-        if not 1 <= pages <= 2 or timeout <= 0:
-            raise ValueError("One or two bounded browser pages required")
+        if not 1 <= pages <= 4 or timeout <= 0:
+            raise ValueError("Between 1 and 4 bounded browser pages required")
         self.size, self.timeout, self.channel = pages, timeout, channel
         self.headless, self.access_state = headless, access_state
         self.session_seconds = session_seconds

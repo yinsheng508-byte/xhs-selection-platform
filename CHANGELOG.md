@@ -1,5 +1,16 @@
 # 更新记录
 
+## 2026-12-08 学员版 v2：Mac / Windows 合并为同一份代码
+
+- **不再区分平台分支**：原 `platform/mac`、`platform/windows-ldplayer` 合并进 `main`，程序运行时自动识别系统。请用 `git clone` 重新下载（旧分支已移除）。
+- **按平台整理脚本**：`scripts/mac/`（`setup.sh` 一键安装、`dev` 后台启停，原 `scripts/dev` 移到这里）与 `scripts/windows/`（`setup.ps1` 一键安装、`dev.ps1` 后台启停、雷电预检与证书脚本）。
+- **新增环境自检** `scripts/doctor.py`：逐项检查 Python、Node、pnpm、依赖、`.env`、PostgreSQL、ADB/模拟器。
+- **Windows + 雷电**：商品（列表 / 卖家身份补全）、笔记、指定笔记评论、店铺商品已真实小样本验证；千帆榜单和双设备同时采集的设备适配已完成，完整流程待验收。
+- **监控稳定性**：软风控重试、空榜保护（两类对象都有有效数据才发布当日数据版）、心跳租约丢失保护、增长审计数据保留、浏览器页数上限调整为 4。
+- **站点名称可配置**：Web 默认显示「小红书选品工作台」，可用 `apps/web/.env.local` 的 `VITE_BRAND_NAME`、`VITE_LOGIN_NOTICE` 自定义。
+- `.env.example` 改为可直接使用的本机模板；README 与安装文档重写为分步指南，去除内部验收记录。
+- 数据库迁移 head 不变（`0019_monitor_policy_context`）。
+
 ## 2026-10-27 改为私有分发
 
 - 仓库由公开改为私有，仅向经过核验和授权的学员提供访问。
@@ -30,4 +41,4 @@
 
 ## 2026-10-20
 
-首次公开采集、中心入库、商品/店铺监控和 Web 工作台源码，原始基线 `db67aa4`，公开提交 `3aade4a`。完整来源见 `SOURCE_BASELINE.json`。
+首次公开采集、中心入库、商品/店铺监控和 Web 工作台源码，原始基线 `db67aa4`，公开提交 `3aade4a`。

@@ -2,9 +2,9 @@
 
 [返回总说明](../README.md) · [AI安装指南](installation/ai-setup.md)
 
-## 仓库链接显示404，或clone提示Repository not found
+## clone 很慢或失败
 
-仓库已经改为私有。先确认老师已完成学员核验与授权，自己已接受邀请，并且浏览器与本机Git使用的是同一个获授权GitHub账号。未授权访问404是正常结果。领取申请由老师或课程指定渠道收集，不是点开私有链接就自动发起申请。不要索要他人的Token或共用账号，按[认证说明](installation/ai-setup.md#先完成私有仓库授权)配置本人访问。
+仓库是公开的，不需要登录 GitHub。clone 失败多为网络问题：换个网络或稍后重试；也可以在仓库页面点 Code → Download ZIP 下载解压，但这样之后不能用 `git pull` 更新。
 
 ## 不清楚从哪一部分开始
 
@@ -12,7 +12,11 @@
 
 ## Windows 安装报 `No module named fcntl`
 
-这属于当前源码的平台适配限制，不是缺一个可用`pip install`解决的普通依赖。Windows雷电版尚未完成设备锁、进程和抓包依赖等适配。不要创建一个空fcntl模块或跳过锁来凑启动成功。按[Windows指南](installation/windows.md)完成准备、记录差距，Web可走独立Linux服务端。
+说明拿到的是旧版源码。当前版本已内置 Windows 文件锁适配，请 `git pull` 更新到最新 main 后重新运行 `scripts\windows\setup.ps1`。不要自己创建空的 fcntl 模块来凑启动成功。
+
+## 先跑环境自检
+
+大部分安装问题都可以先运行 `uv run python scripts/doctor.py`，它会逐项列出 Python、Node、pnpm、依赖、`.env`、PostgreSQL 和 ADB/模拟器的状态，❌ 的项目必须先处理。
 
 ## 雷电或 MuMu 的 ADB 显示正常，但项目仍不能采集
 

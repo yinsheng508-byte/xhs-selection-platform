@@ -17,8 +17,8 @@ def offline_tick(engine,root,*,at=None,access_state=None):
     from xhs_platform.monitoring.growth_jobs import process_pending as calculate
     calculate(engine,root,limit=100)
     from xhs_platform.monitoring.journal import reconcile_committed
-    from xhs_platform.monitoring.request_retention import expire_request_logs
-    result={'request_logs':expire_request_logs(engine,access_state=access_state),'journals':reconcile_committed(engine,__import__('pathlib').Path(root)/'monitor/responses'),'imports':process_pending(engine,root,limit=2),'retention':expire_bodies(engine,root,limit=100),'editions':expire_editions(engine)}
+    from xhs_platform.monitoring.request_retention import expire_growth_audits, expire_request_logs
+    result={'request_logs':expire_request_logs(engine,access_state=access_state),'growth_audits':expire_growth_audits(engine,root,limit=2000),'journals':reconcile_committed(engine,__import__('pathlib').Path(root)/'monitor/responses'),'imports':process_pending(engine,root,limit=2),'retention':expire_bodies(engine,root,limit=100),'editions':expire_editions(engine)}
     with engine.begin() as conn:reconcile(conn,plan_missing=False)
     now=(at or datetime.now(UTC)).astimezone(ZoneInfo('Asia/Shanghai'))
     with engine.connect() as c:
@@ -27,10 +27,24 @@ def offline_tick(engine,root,*,at=None,access_state=None):
             f'monitor-due:%:{now.date().isoformat()}%'))))
     if building:result['publication']=publish(engine,building)
     elif now.hour>=8:
-        result['publication']=build(engine,f'{now.date()}:main')
+        if _coverage_ready(engine,at=at):
+            result['publication']=build(engine,f'{now.date()}:main')
+        else:
+            result['publication']='skipped_pending'
         if statuses and all(s in ('completed','partial_completed','failed','cancelled') for s in statuses):
             result['revision']=build(engine,f'{now.date()}:revision')
     return result
+
+
+def _coverage_ready(engine,*,at=None,threshold=1):
+    """Require at least threshold valid items for both goods and shop before main publish."""
+    from xhs_platform.monitoring.reconciliation import cohort_report
+    with engine.connect() as c:
+        for kind in ('goods','shop'):
+            report=cohort_report(c,kind,at=at)
+            if report.get('counts',{}).get('valid',0)<threshold:
+                return False
+    return True
 
 
 def expire_editions(engine,*,now=None):

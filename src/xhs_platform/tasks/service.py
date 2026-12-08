@@ -512,9 +512,18 @@ def shard_action(conn, shard_id, agent_id, token, action, operation_key, payload
                     and type(payload.get("monitor_recovery_attempt")) is int
                     and payload["monitor_recovery_attempt"] >= 1
                 )
+                monitor_soft_risk = (
+                    task["task_type"].startswith("monitor_")
+                    and error["code"] in (
+                        "MONITOR_ACCESS_BLOCKED",
+                        "MONITOR_SESSION_RESTRICTED",
+                        "RATE_LIMITED",
+                        "MONITOR_RATE_LIMITED",
+                    )
+                )
                 values["status"] = (
                     "retry_wait"
-                    if cold_recovery or (
+                    if cold_recovery or monitor_soft_risk or (
                         error["code"] in ("RATE_LIMITED", "MONITOR_RATE_LIMITED") and retries == 1
                     )
                     else "paused"
@@ -522,6 +531,8 @@ def shard_action(conn, shard_id, agent_id, token, action, operation_key, payload
                 seconds = max(1, min(30, int(payload.get("monitor_retry_after_seconds") or 30))) if cold_recovery else 1800
                 if task["task_type"].startswith("monitor_") and error["code"] in ("RATE_LIMITED", "MONITOR_RATE_LIMITED"):
                     seconds = max(1, min(86400, int(payload.get("monitor_retry_after_seconds") or 1800)))
+                elif monitor_soft_risk and payload.get("monitor_retry_after_seconds"):
+                    seconds = max(1, min(86400, int(payload.get("monitor_retry_after_seconds"))))
                 values["available_at"] = at + timedelta(seconds=seconds)
             elif task["task_type"] == "monitor_shops_run" and error["code"] == "MONITOR_SHOP_SSR_EMPTY":
                 # A verified empty SSR is missing data, never zero or a closed shop.

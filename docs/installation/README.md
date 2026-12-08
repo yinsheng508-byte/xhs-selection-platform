@@ -2,63 +2,70 @@
 
 [返回总说明](../../README.md) · [AI 安装提示词](ai-setup.md)
 
-仓库为私有资料。请先按老师公布的申请方式提供学员身份和GitHub用户名，无需提供邮箱，完成核验及授权；收到邀请后登录同一账号接受，再进行安装。链接不是自动审批入口。认证方法见[AI指南](ai-setup.md#先完成私有仓库授权)。
+仓库公开，直接 `git clone` 即可，不需要 GitHub 账号。
 
 ## 1. 只装自己要用的部分
 
-| 目标 | 数据库/API | 前端 | 模拟器/抓包 | 推荐路线 |
+| 目标 | 数据库 / API | 前端 | 模拟器 / 抓包 | 看哪份指南 |
 |---|---|---|---|---|
-| 使用现有 Web 网站 | 不需要本机安装 | 浏览器即可 | 不需要 | 向部署者取得地址和访问方式 |
-| 只跑千帆榜单 | 不需要 | 不需要 | 需要 | [Mac + MuMu](macos.md#只安装千帆榜单) |
-| 手机商品/笔记采集 | 需要 | 可选 | 需要 | [Mac 本地安装](macos.md) |
-| 自建 Web 监控 | 需要 | 需要 | 不需要 Android；需要 Chromium | [Linux 部署](../deployment.md) |
-| Windows 雷电手机采集 | 需要 | 按需 | 雷电与独立抓包环境 | [Windows 指南](windows.md)，商品列表、笔记和指定笔记评论小样本已验收 |
+| 使用老师已部署的 Web | 不需要 | 浏览器即可 | 不需要 | 向部署者要网址和账号 |
+| 只跑千帆榜单 | 不需要 | 不需要 | 需要 | [千帆手册](../features/qianfan-ranking.md) |
+| 手机商品 / 笔记采集 | 需要 | 可选 | 需要 | [Mac](macos.md) / [Windows](windows.md) |
+| 本机 Web 工作台 | 需要 | 需要 | 不需要 | [Mac](macos.md) / [Windows](windows.md) |
+| 长期运行的 Web 监控服务 | 需要 | 需要 | 不需要 | [Linux 部署](../deployment.md) |
 
-千帆榜单和 Web 销量榜是两个模块。前者来自 App 账号榜和店铺前三；后者来自自己的监控事实与已发布数据版。
+## 2. Mac 和 Windows 的区别
 
-## 2. 平台支持以当前源码为准
+同一份代码，程序运行时自动识别系统。需要你区分的只有这些：
 
-- **Mac：** 本地手机采集、千帆按 MuMu 路线使用；新机器需要重新完成设备、证书和有限样本验证。
-- **Windows：** `platform/windows-ldplayer` 已完成雷电商品列表、笔记列表与详情、指定笔记评论、默认 `identity_only` 卖家身份补全和店铺商品的小样本端到端验收。千帆缺少 App 登录态；第二台小红书尚未登录，双设备同时采集仍待验收。
-- **Linux：** Web/API/Worker/scheduler 的服务端路线。Android 模拟器不是 Web 监控的前提。
-- **WSL2 / Docker Desktop：** 可以作为 Linux 服务环境准备方案；本轮手机采集验收使用的是 Windows 原生 Python、PostgreSQL 与雷电。不要混用 WSL 的 Python 路径与 Windows 的 adb.exe。
-
-当前没有 `.exe`、`.msi`、`.dmg` 安装包，Release 记录的是源码快照。不要在 Releases 页面寻找并不存在的桌面安装器。
-
-## 3. 工具版本与来源
-
-| 工具 | 建议 | 什么时候需要 |
+| | Mac | Windows |
 |---|---|---|
-| Git | 官方安装或可信包管理器 | 获取和更新源码 |
-| Python | 严格使用 3.12，优先由 uv 管理 | Python 程序 |
-| uv | 按官方当前安装方式 | 创建独立环境并按锁安装 |
-| Node.js | 推荐当前维护的 24 LTS；核对依赖要求 | 构建前端 |
-| pnpm | 以根 package.json 固定的 11.2.2 为准 | 安装前端依赖 |
-| PostgreSQL | 16，独立应用角色和自己的数据库 | 手机中心与 Web |
-| MuMu / 雷电 | Mac 走 MuMu；Windows 推荐雷电并记录实际版本 | App 环境 |
-| Chromium | 由项目所用 Playwright 安装 | Web 页面采样 |
+| 模拟器 | MuMu | 雷电 9 本地 64 位版 |
+| 安装脚本 | `./scripts/mac/setup.sh` | `scripts\windows\setup.ps1` |
+| 启动 / 停止 | `./scripts/mac/dev start\|status\|stop`（launchd 后台） | `scripts\windows\dev.ps1 start\|status\|stop`（后台进程） |
+| 抓包依赖锁 | `runtime-requirements.lock` | `runtime-requirements-windows.lock`（安装脚本自动选） |
+| 虚拟环境路径 | `.venv/bin/…` | `.venv\Scripts\…` |
+| 设置环境变量 | `XHS_API_PORT=18001 uv run …` | `$env:XHS_API_PORT='18001'; uv run …` |
+| `.env` 中的 UA 平台 | `XHS_MONITOR_UA_PLATFORM=macOS` | `XHS_MONITOR_UA_PLATFORM=Windows`（安装脚本自动填） |
 
-此前公开副本实际构建使用 Node 25。Node 24 LTS 是根据当前官方版本与工具要求给出的安装路线，不表示本仓已经完成所有 Node 24 / Windows 组合的实机测试。让 AI 核对版本并实际构建。来源：[Node 下载](https://nodejs.org/en/download)、[Vite 环境要求](https://vite.dev/guide/)、[uv 安装](https://docs.astral.sh/uv/getting-started/installation/)。
+两个平台都可以随时运行 `uv run python scripts/doctor.py` 做环境自检。
+
+**Linux** 用于长期运行的 Web / Worker 服务端。**WSL2 / Docker Desktop** 可作为服务端环境，但不要用 WSL 里的 Python 去驱动 Windows 的雷电 adb。
+
+目前没有 `.exe`、`.msi`、`.dmg` 安装包，都是源码安装。
+
+## 3. 工具版本
+
+| 工具 | 版本 | 什么时候需要 |
+|---|---|---|
+| Git | 任意较新版本 | 下载和更新源码 |
+| uv | 官方最新版 | 管理 Python 3.12 与依赖（安装脚本会自动装 Python 3.12） |
+| Node.js | 20.19+ 或 22.12+（推荐 24 LTS） | 前端 |
+| pnpm | 11.2.2 | 前端依赖 |
+| PostgreSQL | 16 | 手机采集、Web 工作台 |
+| MuMu / 雷电 | 官方最新版 | 手机采集、千帆 |
+| Chromium | 由 Playwright 安装（`--with-browser`） | Web 每日监控 |
+
+来源：[uv 安装](https://docs.astral.sh/uv/getting-started/installation/)、[Node 下载](https://nodejs.org/en/download)、[PostgreSQL 下载](https://www.postgresql.org/download/)。
 
 ## 4. 安装顺序
 
-1. 确定目标：只看 Web、只跑千帆、手机采集，还是自建监控服务。
-2. 检测操作系统、已有软件、端口和设备，记录源码提交。
-3. 安装对应依赖，保留项目锁文件。
-4. 创建自己的私有配置；需要数据库时使用新的专用数据库。
-5. 做离线检查和服务检查；设备路线另核 ADB、登录和证书。
-6. 用户给出样本范围后，完成一次小样本业务验证，再决定是否扩大规模。
+1. 确定目标：只看 Web、只跑千帆、手机采集，还是本机 Web 工作台。
+2. 装基础工具 → 下载源码 → 运行安装脚本。
+3. 需要数据库时，建一个新的专用库和账号，填写 `.env`，运行 `uv run alembic upgrade head`。
+4. 运行 `scripts/doctor.py`，全部必需项 ✅ 后启动服务。
+5. 手机采集：准备模拟器、登录 App、安装证书，先用 1 个关键词做小样本验证，再扩大规模。
 
-不需要为了千帆先搭一整套网站；也不需要为了查看 Web 监控去安装模拟器。
+## 5. 更新到新版本
 
-## 5. AI 的交付结果应包含什么
+```sh
+./scripts/mac/dev stop          # Windows: powershell -ExecutionPolicy Bypass -File scripts\windows\dev.ps1 stop
+git pull
+./scripts/mac/setup.sh          # Windows: powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
+uv run alembic upgrade head     # 已有数据时请先备份数据库
+./scripts/mac/dev start         # Windows: … scripts\windows\dev.ps1 start
+```
 
-请它输出一张简单表：组件、实际版本/位置、检查结果、仍需完成的步骤。敏感值不进入聊天或公开文档。至少明确：
+`.env` 和 `data/` 不会被更新覆盖。
 
-- 本次安装的是哪一个源码提交，哪些组件实际可用。
-- 页面/API 的实际地址；哪些服务需要常驻，怎样正常停止。
-- 设备的实际 serial、实例身份和使用的 ADB，不凭默认端口猜测。
-- 配置文件保存在哪里；凭据仅说明已配置，不展示内容。
-- Windows 的未适配项、没有做的业务验证和下一步。
-
-下一步：[Mac 安装](macos.md) / [Windows 雷电准备](windows.md) / [Linux 部署](../deployment.md)。
+下一步：[Mac 安装](macos.md) / [Windows 安装](windows.md) / [Linux 部署](../deployment.md)。

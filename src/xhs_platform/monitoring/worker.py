@@ -40,6 +40,17 @@ from xhs_platform.workbench.service import reconcile
 
 _request_target = ContextVar("monitor_request_target", default=None)
 
+# Soft-risk codes: cold-start / session-aging 461 signals. These cool down
+# with growing backoff and unlimited retries, never a permanent block.
+SOFT_RISK_CODES = ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED")
+
+# Transient technical failures (browser close timeout, session refresh failure,
+# empty identity pool, etc.) are local infrastructure hiccups, not platform
+# bans. They must cool down for a bounded interval and retry automatically —
+# writing blocked=True here parks the whole collection forever (the 3-day
+# outage on 2026-11-20/23 was caused by exactly this).
+TECHNICAL_RETRY_SECONDS = 60
+
 
 class MonitorStopping(Exception):
     pass
@@ -267,14 +278,21 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
     def notice_risk(code):
         gate.halted = True
         if access_state:
-            if code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED"):
+            if code in SOFT_RISK_CODES:
                 # Soft risk: cold-start / session-aging 461. Cool down + rebuild
                 # a fresh session, never write a permanent block.
                 access_state.cooldown_soft_risk(
                     code, str(attempt_id), (60, 120, 300, 600, 1200)
                 )
             else:
-                access_state.write(code, seconds=1800 if code == "RATE_LIMITED" else None)
+                # Transient technical failure (browser close timeout, session
+                # refresh failure, …): bounded cooldown + automatic retry, never
+                # a permanent block. Only RATE_LIMITED keeps a long backoff.
+                access_state.write(
+                    code,
+                    seconds=1800 if code in ("RATE_LIMITED", "MONITOR_RATE_LIMITED")
+                    else TECHNICAL_RETRY_SECONDS,
+                )
 
     if hasattr(client, "on_risk"):
         client.on_risk = notice_risk
@@ -293,9 +311,10 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
             targets = list(dict.fromkeys(targets + list(pending_images)))
     # Batch ceiling. A larger per-shard batch amortizes the fixed claim/renew/
     # reconcile cost across more fetches; shards hold ~100 targets each and the
-    # lease is renewed after every fetch, so a 50-target batch stays well inside
-    # the 60s lease window while cutting shard-switch idle time ~5x (10 -> 50).
-    targets = targets[:max(50, gate.max_inflight * 4)]
+    # lease is renewed every 15s by the heartbeat task (not just per fetch), so
+    # a full ~100-target batch stays safely inside the lease window while cutting
+    # shard-switch idle time (50 -> 100 roughly halves the claim/reconcile count).
+    targets = targets[:max(200, gate.max_inflight * 4)]
     async def inspect(target_id):
         target_table = goods_monitor_targets if kind == "goods" else shop_monitor_targets
         key = "goods_id" if kind == "goods" else "seller_id"
@@ -410,12 +429,17 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
                 risk_metadata = result.fetch_metadata
                 limited = risk.code in ('RATE_LIMITED','MONITOR_RATE_LIMITED')
                 if access_state:
-                    if risk.code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED") and hasattr(client, "fetch_target"):
+                    if risk.code in SOFT_RISK_CODES and hasattr(client, "fetch_target"):
                         access_state.cooldown_soft_risk(
                             risk.code, str(attempt_id), (60, 120, 300, 600, 1200)
                         )
                     else:
-                        access_state.write(risk.code, seconds=(risk_metadata.retry_after_seconds or 1800) if limited else None)
+                        access_state.write(
+                            risk.code,
+                            seconds=(risk_metadata.retry_after_seconds or 1800)
+                            if limited
+                            else TECHNICAL_RETRY_SECONDS,
+                        )
                 break
             if result.status == "unavailable":
                 # The verified item is unavailable, not the shared session.
@@ -433,7 +457,10 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
                         if not pending_read.done():
                             pending_read.cancel()
                     if access_state:
-                        access_state.write(retry.code, seconds=None if retry.code == 'MONITOR_SESSION_REFRESH_FAILED' else 60)
+                        # Session refresh failure is a transient technical fault,
+                        # not a platform ban — bounded cooldown + retry, never
+                        # a permanent block.
+                        access_state.write(retry.code, seconds=TECHNICAL_RETRY_SECONDS)
                     break
             elif kind == "goods":
                 covers.append(asyncio.create_task(_cover_if_needed(
@@ -456,7 +483,7 @@ async def process_shard(engine, client, gate, leased, agent_id, data_root, acces
         error = risk or retry
         recovery = access_state.read() if access_state else {}
         soft_risk = (hasattr(client, "fetch_target") and risk is not None
-                     and error.code in ("MONITOR_ACCESS_BLOCKED", "MONITOR_SESSION_RESTRICTED"))
+                     and error.code in SOFT_RISK_CODES)
         cold_recovery = (soft_risk and not recovery.get("blocked", True)
                          and recovery.get("soft_risk", {}).get("incident") == str(attempt_id))
         retry_after = (max(1, int((datetime.fromisoformat(recovery["retry_at"])
@@ -523,7 +550,14 @@ async def run_leased(engine, client, gate, leased, agent_id, data_root, *, acces
         waiting = [work, pulse] + ([stopping] if stopping else [])
         done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
         if pulse in done:
-            pulse.result()  # A lost lease cancels the owned HTTP work below.
+            try:
+                pulse.result()  # A lost lease cancels the owned HTTP work below.
+            except CoreError as exc:
+                if exc.error.code in ("TASK_NOT_WRITABLE", "LEASE_LOST", "STATE_TRANSITION_INVALID"):
+                    if work in done or work.done():
+                        return work.result()
+                    return {"status": "lease_lost", "error_code": exc.error.code}
+                raise
         if work in done:
             return work.result()
         try:

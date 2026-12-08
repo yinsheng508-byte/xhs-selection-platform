@@ -35,7 +35,7 @@ def backend_revision(root: Path) -> str:
         for relative in (
             "pyproject.toml",
             "uv.lock",
-            "scripts/dev",
+            "scripts/mac/dev",
             "pnpm-lock.yaml",
             "apps/web/package.json",
             "apps/web/vite.config.ts",

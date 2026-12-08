@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     monitor_http_cookie: SecretStr | None = None
     monitor_concurrency: int = Field(default=10, ge=1, le=128)
     monitor_transport: Literal["http", "browser_page"] = "http"
-    monitor_browser_pages: int = Field(default=1, ge=1, le=2)
+    monitor_browser_pages: int = Field(default=1, ge=1, le=4)
     monitor_plan_in_worker: bool = True
     monitor_keep_alive_paused: bool = False
     monitor_data_root: Path = Path("data")

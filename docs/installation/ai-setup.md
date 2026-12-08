@@ -4,19 +4,13 @@
 
 这份指南给能够读写本机文件、执行终端命令的 AI 编程助手使用。它负责检测、安装、配置与验证；你负责必要的系统授权、App 登录和验证码。普通聊天窗口只有在连接了这些能力后，才能操作你的电脑。
 
-## 先完成私有仓库授权
+## 下载源码
 
-按老师公布的申请方式提供学员身份和GitHub用户名，无需提供邮箱，核验通过后按安排获取访问。收到邀请时，先在GitHub登录同一个账号并接受；AI只能使用你本人已有的访问权限，不能绕过私有仓库限制。
-
-已配置Git凭据或SSH的电脑可以继续使用。若选择GitHub CLI认证路线，先安装官方`gh`，再由本人完成浏览器登录：
+仓库公开，直接 clone 即可，不需要 GitHub 账号或 Token：
 
 ```sh
-gh auth status
-gh auth login --web --hostname github.com
-gh auth setup-git --hostname github.com
+git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
 ```
-
-已登录正确账号时不需要重复login；setup-git会为该主机配置Git凭据助手，使用其他凭据管理方式时可沿现有配置。认证完成后才能clone私有仓库。不要把Token放进聊天、URL或提交的文件；具体见[GitHub CLI认证说明](https://cli.github.com/manual/gh_auth_login)。
 
 ## 可以直接复制的安装请求
 
@@ -28,8 +22,6 @@ https://github.com/yinsheng508-byte/xhs-selection-platform
 
 目标：【手机商品采集 / 千帆榜单 / 自建 Web 监控 / 使用现有 Web】。
 
-这是私有仓库。请先确认我本人已获授权并接受邀请，核对本机GitHub认证账号。
-如未授权，请明确提醒我联系老师；不要使用他人账号或要求我把Token发到聊天。
 请先读取 README.md、docs/installation/README.md、
 docs/installation/ai-setup.md，再自动选择 macos.md 或 windows.md。
 功能步骤按 docs/features/ 下对应手册执行。
@@ -38,8 +30,9 @@ docs/installation/ai-setup.md，再自动选择 macos.md 或 windows.md。
 2. 只装本目标需要的组件，使用Python3.12、项目锁定依赖和固定pnpm版本。
 3. 需要数据库时，在我自己的环境创建专用角色和新库，不导入未知数据。
 4. 私有配置放本机，替换占位值；不要把口令、Cookie、CA私钥打印到聊天。
-5. Mac采用MuMu；Windows推荐雷电，先核官方ADB与实例信息。
-   当前Windows手机采集和千帆适配未完成，不要用改路径或WSL代替适配验收。
+5. Mac采用MuMu，用 scripts/mac/setup.sh 安装、scripts/mac/dev 启停；
+   Windows采用雷电，用 scripts\windows\setup.ps1 安装、scripts\windows\dev.ps1 启停，
+   雷电设备用 scripts\windows\ldplayer-preflight.ps1 预检。不要用 WSL 的 Python 驱动 Windows 的 adb。
 6. 核对配置与CLI帮助，完成适用的离线检查和服务健康检查。
 7. 需要本人操作的系统权限、登录、验证码和证书信任，请一次讲清具体步骤。
 8. 不自动恢复旧任务或开始大规模采集；我给出样本后再做有限业务验证。
@@ -71,16 +64,15 @@ docs/installation/ai-setup.md，再自动选择 macos.md 或 windows.md。
 启动命令前先检查端口，不结束其他程序来抢占端口。
 ```
 
-### Windows：雷电准备和适配评估
+### Windows：雷电手机采集
 
 ```text
-请使用PowerShell检测Windows环境，推荐从雷电官方本地64位版开始。
-找到实际安装目录、ldconsole.exe或dnconsole.exe、adb.exe，
-通过list2与adb devices读取实例和连接信息，不假定端口。
-只做环境准备与只读设备核验，不更改设备标识、不关闭系统安全功能。
-检查本仓fcntl、POSIX子进程、MuMu路径和Mac抓包锁依赖，
-输出雷电适配差距，不修改业务源码，不声称采集已适配。
-如果我只要Web，优先指导访问既有站点或单独部署Linux服务。
+请在PowerShell中按 docs/installation/windows.md 安装：
+运行 scripts\windows\setup.ps1 -WithCapture，建好PostgreSQL库并填写 .env。
+雷电使用官方本地64位版，找到实际安装目录后运行 ldplayer-preflight.ps1，
+用它输出的 serial 写 data\collector.json，不假定端口。
+不更改设备标识、不关闭系统安全功能；root 与证书安装前先告诉我要做什么。
+装好后先用 1 个关键词、目标 2 件商品做小样本验证。
 ```
 
 ### 自建 Web：Linux 服务端
@@ -131,7 +123,7 @@ docs/installation/ai-setup.md，再自动选择 macos.md 或 windows.md。
 
 ```text
 安装目标与操作系统：
-源码公开提交 / 原始源码基线：
+源码提交（git log -1 --oneline）：
 已安装组件与实际版本：
 配置位置（不含敏感值）：
 服务地址和启动/停止方式：
