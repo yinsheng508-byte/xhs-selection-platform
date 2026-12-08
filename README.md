@@ -12,10 +12,11 @@
 
 ## 一、先选你的电脑
 
-**Mac 和 Windows 使用同一份代码**，程序会自动识别系统。区别只在于安装脚本和模拟器：
+**Mac 和 Windows 共享核心代码，并分别维护平台分支**。程序会自动识别系统；安装脚本和模拟器按平台选择：
 
 | | Mac | Windows |
 |---|---|---|
+| 源码分支 | `platform/mac` | `platform/windows-ldplayer` |
 | 模拟器 | MuMu | 雷电 9（官方本地 64 位版） |
 | 安装脚本 | `scripts/mac/setup.sh` | `scripts/windows/setup.ps1` |
 | 启动 / 停止 | `scripts/mac/dev start \| status \| stop` | `scripts/windows/dev.ps1 start \| status \| stop` |
@@ -59,6 +60,8 @@ npm install --global pnpm@11.2.2
 git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
 cd xhs-selection-platform
 ```
+
+安装前选择对应路线：Mac 运行 `git switch platform/mac`；Windows 运行 `git switch platform/windows-ldplayer`。直接克隆默认 `main` 不会自动切换到平台分支。
 
 **3. 运行安装脚本**（按锁文件装依赖、生成 `.env`、自动做环境自检）
 
