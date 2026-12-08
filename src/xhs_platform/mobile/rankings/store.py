@@ -1,6 +1,6 @@
 """Private run journal; deliberately never imports the central DB configuration."""
 
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os
@@ -24,11 +24,12 @@ def atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
-    directory_fd = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
+    if os.name != "nt":
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     return hashlib.sha256(raw).hexdigest()
 
 

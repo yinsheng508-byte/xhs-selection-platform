@@ -1,4 +1,4 @@
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import json
 import os
 import shutil

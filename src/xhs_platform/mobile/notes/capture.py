@@ -18,7 +18,7 @@ from xhs_platform.mobile.capture.session import Delivery, Stamp
 
 from .codec import decode_note
 from .detail_data import cache_projection
-from .models import Note, NotePage, NoteRequest
+from .models import LIST_HOSTS, LIST_PATH, Note, NotePage, NoteRequest
 from .parser import parse_list_response
 from .relations import from_widgets
 
@@ -282,8 +282,7 @@ class NoteHook(Hook):
         if method != "request":
             return MARK in flow.metadata or DETAIL_MARK in flow.metadata
         parsed = urlsplit(flow.request.url)
-        return ((parsed.hostname in {"so.xiaohongshu.com", "so.rnote.com"}
-                 and parsed.path == "/api/sns/v10/search/notes")
+        return ((parsed.hostname in LIST_HOSTS and parsed.path == LIST_PATH)
                 or (parsed.hostname in DETAIL_HOSTS
                     and parsed.path.startswith("/api/sns/")))
 

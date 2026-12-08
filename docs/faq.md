@@ -12,7 +12,11 @@
 
 ## Windows 安装报 `No module named fcntl`
 
-这属于当前源码的平台适配限制，不是缺一个可用`pip install`解决的普通依赖。Windows雷电版尚未完成设备锁、进程和抓包依赖等适配。不要创建一个空fcntl模块或跳过锁来凑启动成功。按[Windows指南](installation/windows.md)完成准备、记录差距，Web可走独立Linux服务端。
+说明拿到的是旧版源码。当前版本已内置 Windows 文件锁适配，请 `git pull` 更新到最新 main 后重新运行 `scripts\windows\setup.ps1`。不要自己创建空的 fcntl 模块来凑启动成功。
+
+## 先跑环境自检
+
+大部分安装问题都可以先运行 `uv run python scripts/doctor.py`，它会逐项列出 Python、Node、pnpm、依赖、`.env`、PostgreSQL 和 ADB/模拟器的状态，❌ 的项目必须先处理。
 
 ## 雷电或 MuMu 的 ADB 显示正常，但项目仍不能采集
 

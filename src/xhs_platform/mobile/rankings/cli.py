@@ -16,6 +16,26 @@ from .store import RunLock, Store
 
 app = typer.Typer(help="千帆账号榜→低粉账号→店铺销量前三（被动抓包）")
 DEFAULT_ROOT = Path.home() / ".xhs-selection-platform/ranking-runs"
+WINDOWS_RUNTIME_KEYS = (
+    "XHS_RANK_LDPLAYER_DIR", "XHS_RANK_LDPLAYER_INDEX",
+    "XHS_RANK_CAPTURE_PYTHON", "XHS_RANK_CONFDIR",
+)
+
+
+def runtime_config():
+    if os.name != "nt":
+        return {}
+    values = {key: os.environ.get(key, "") for key in WINDOWS_RUNTIME_KEYS}
+    values["XHS_RANK_LDPLAYER_INDEX"] = values["XHS_RANK_LDPLAYER_INDEX"] or "0"
+    if (
+        not values["XHS_RANK_LDPLAYER_INDEX"].isdecimal()
+        or not Path(values["XHS_RANK_LDPLAYER_DIR"]).is_dir()
+        or not Path(values["XHS_RANK_CAPTURE_PYTHON"]).is_file()
+        or not (Path(values["XHS_RANK_CONFDIR"]) / "mitmproxy-ca-cert.pem").is_file()
+    ):
+        raise RankingError("WINDOWS_RANKING_CONFIGURATION_REQUIRED", human=True)
+    return {key: str(Path(value).resolve()) if key != "XHS_RANK_LDPLAYER_INDEX" else value
+            for key, value in values.items()}
 
 
 @app.callback()
@@ -72,7 +92,19 @@ def execute(store):
     if not run["implementation_history"] or run["implementation_history"][-1] != sha:
         run["implementation_history"].append(sha)
     store.save(run)
-    Runner(store).execute()
+    previous = {}
+    try:
+        for key, value in run.get("runtime_config", {}).items():
+            if key in WINDOWS_RUNTIME_KEYS:
+                previous[key] = os.environ.get(key)
+                os.environ[key] = value
+        Runner(store).execute()
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
     try:
         paths = export(store)
     except Exception as error:  # noqa: BLE001 -- export boundary retains facts and emits a repair receipt
@@ -103,7 +135,12 @@ def collect(
         if active:
             result, paths = active, None
         else:
+            runtime = runtime_config()
             store = Store.create(ctx.obj)
+            if runtime:
+                run = store.load()
+                run["runtime_config"] = runtime
+                store.save(run)
             result, paths = execute(store)
     except RankingError as error:
         fail(error)

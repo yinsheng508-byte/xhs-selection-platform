@@ -2,14 +2,14 @@
 
 [返回总说明](../README.md) · [安装路线](installation/README.md) · [AI安装](installation/ai-setup.md)
 
-不熟悉命令行时，先把AI安装提示词交给有本地终端能力的助手。下面是Mac/Linux相应环境的命令导航；不能把这些POSIX命令直接当作Windows雷电版使用。占位ID、关键词和摘要都要换成真实回执。
+不熟悉命令行时，先把AI安装提示词交给有本地终端能力的助手。下面的命令以 Mac/Linux 写法为例；Windows 在 PowerShell 中把 `VAR=值 命令` 写成 `$env:VAR='值'; 命令`，启动/停止服务用 `scripts\windows\dev.ps1`。占位ID、关键词和摘要都要换成真实回执。
 
 ## 按任务选择手册
 
 | 需求 | 完整步骤 |
 |---|---|
 | Mac从零安装 | [Mac与MuMu指南](installation/macos.md) |
-| Windows准备 | [雷电与适配范围](installation/windows.md) |
+| Windows从零安装 | [Windows与雷电指南](installation/windows.md) |
 | 关键词商品、笔记、店铺与评论 | [手机模拟器采集](features/mobile-collection.md) |
 | 千帆成交榜与店铺前三 | [千帆榜单](features/qianfan-ranking.md) |
 | 浏览、加入监控、导入与数据发布 | [Web工作台](features/web-workbench.md) |

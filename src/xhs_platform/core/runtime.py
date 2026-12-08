@@ -1,7 +1,7 @@
 """Single macOS launchd authority for this checkout's bootstrap processes."""
 
 import argparse
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os
@@ -35,7 +35,7 @@ def backend_revision(root: Path) -> str:
         for relative in (
             "pyproject.toml",
             "uv.lock",
-            "scripts/dev",
+            "scripts/mac/dev",
             "pnpm-lock.yaml",
             "apps/web/package.json",
             "apps/web/vite.config.ts",

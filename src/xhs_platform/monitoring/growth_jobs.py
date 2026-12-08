@@ -1,7 +1,9 @@
 """Small durable calculation receipts on the existing audit table and Worker."""
 import json
 
-from sqlalchemy import select
+from pathlib import Path
+
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from xhs_platform.contracts.core import CoreError
@@ -13,6 +15,32 @@ from xhs_platform.workbench.history_package import encoded
 REGISTERED='monitor_growth_registered'
 COMPLETED='monitor_growth_completed'
 FAILED='monitor_growth_failed'
+CURSOR_OVERLAP=50
+
+
+def _cursor_path(root):
+    return (Path(root)/'monitor'/'growth-cursor.json') if root is not None else None
+
+
+def _read_cursor(path):
+    if path is None or not path.exists():
+        return 0
+    try:
+        return max(0,int(json.loads(path.read_text(encoding='utf-8')).get('last_id',0) or 0))
+    except Exception:
+        return 0
+
+
+def _write_cursor(path,last_id):
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True,exist_ok=True)
+        tmp=path.with_suffix('.tmp')
+        tmp.write_text(json.dumps({'last_id':int(last_id)}),encoding='utf-8')
+        tmp.replace(path)
+    except Exception:
+        pass
 
 
 def event(conn,operation,key,data,kind):
@@ -28,12 +56,22 @@ def register(conn,kind,platform_id,observation_id,*,root=None,version=None):
     return key
 
 
-def process_pending(engine,root=None,*,limit=100,reference=None):
+def process_pending(engine,root=None,*,limit=100,reference=None,full_scan=False):
     done=audits.alias('growth_done')
     condition=~select(done.c.id).where(done.c.operation_type==COMPLETED,done.c.target_ref==audits.c.target_ref).exists()
-    query=select(audits.c.target_ref,audits.c.summary).where(audits.c.operation_type==REGISTERED,condition).order_by(audits.c.id).limit(limit)
-    if reference:query=query.where(audits.c.target_ref.startswith(f'{reference[0]}:{reference[1]}:'))
-    with engine.connect() as conn:pending=list(conn.execute(query).mappings())
+    use_cursor=reference is None and not full_scan and root is not None
+    cpath=_cursor_path(root) if use_cursor else None
+    watermark=_read_cursor(cpath) if use_cursor else 0
+    max_reg_id=None
+    query=select(audits.c.id,audits.c.target_ref,audits.c.summary).where(audits.c.operation_type==REGISTERED,condition).order_by(audits.c.id).limit(limit)
+    if reference:
+        query=query.where(audits.c.target_ref.startswith(f'{reference[0]}:{reference[1]}:'))
+    with engine.connect() as conn:
+        if use_cursor:
+            max_reg_id=conn.scalar(select(func.max(audits.c.id)).where(audits.c.operation_type==REGISTERED))
+            if watermark>0:
+                query=query.where(audits.c.id>watermark)
+        pending=list(conn.execute(query).mappings())
     counts={'processed':0,'failed':0}
     for item in pending:
         data=json.loads(item['summary']);kind=data['kind'];key=item['target_ref']
@@ -56,4 +94,13 @@ def process_pending(engine,root=None,*,limit=100,reference=None):
             code=exc.error.code if isinstance(exc,CoreError) else type(exc).__name__
             with engine.begin() as conn:event(conn,FAILED,key,{'code':code},kind)
             counts['failed']+=1
+    if use_cursor and max_reg_id is not None:
+        if not pending or (counts['failed']==0 and len(pending)<limit):
+            next_wm=max(watermark,int(max_reg_id)-CURSOR_OVERLAP)
+            if next_wm>watermark:
+                _write_cursor(cpath,next_wm)
+        elif pending:
+            next_wm=max(watermark,int(pending[0]['id'])-1)
+            if next_wm>watermark:
+                _write_cursor(cpath,next_wm)
     return counts

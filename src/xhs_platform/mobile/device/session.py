@@ -1,5 +1,5 @@
 """A binding owns one physical Android boot and one killable SDK process."""
-import fcntl
+from xhs_platform.core import filelock as fcntl
 import hashlib
 import json
 import os
@@ -24,7 +24,7 @@ def adb(adb_path, args, deadline):
     """No shell interpolation, no global reconnect, no unbounded subprocess."""
     deadline.remaining()
     proc = subprocess.Popen([adb_path, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            start_new_session=True)
+                            start_new_session=os.name != "nt")
     try:
         while True:
             try:
@@ -33,7 +33,10 @@ def adb(adb_path, args, deadline):
             except subprocess.TimeoutExpired:
                 pass
     except MobileError:
-        os.killpg(proc.pid, signal.SIGKILL)
+        if os.name == "nt":
+            proc.kill()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate(timeout=2)
         raise
     if proc.returncode:
@@ -51,8 +54,8 @@ class SDKProcess:
             sys.executable, "-u", "-m", "xhs_platform.mobile.device.worker", serial, adb_path,
             *(["--native"] if native_only else []),
         ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, bufsize=1, start_new_session=True,
-            pass_fds=(lock_fd,) if lock_fd is not None else ())
+            text=True, bufsize=1, start_new_session=os.name != "nt",
+            pass_fds=(lock_fd,) if lock_fd is not None and os.name != "nt" else ())
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         try:
@@ -126,7 +129,10 @@ class SDKProcess:
         started = time.monotonic()
         if self.proc.poll() is None:
             try:
-                os.killpg(self.proc.pid, signal.SIGKILL)
+                if os.name == "nt":
+                    self.proc.kill()
+                else:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 # macOS may reject killpg after the child has already exited.
                 # Reap only our child; a still-live executor returns False below.

@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, urlsplit
 from xhs_platform.mobile.capture.models import CaptureError, Context, Request, text, valid_time
 
 LIST_HOST = "so.xiaohongshu.com"
+LIST_HOSTS = frozenset({LIST_HOST, "so.rnote.com", "edith.xiaohongshu.com", "edith.rnote.com"})
 LIST_PATH = "/api/sns/v10/search/notes"
 PARSER_VERSION = "notes-search-v10-1"
 
@@ -40,7 +41,7 @@ class NoteRequest(Request):
             parsed = urlsplit(url)
             if (
                 parsed.scheme != "https"
-                or parsed.hostname not in (LIST_HOST, "so.rnote.com")
+                or parsed.hostname not in LIST_HOSTS
                 or parsed.path != LIST_PATH
                 or method != "GET"
                 or parsed.port not in (None, 443)

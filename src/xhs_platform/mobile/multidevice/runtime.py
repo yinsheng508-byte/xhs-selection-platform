@@ -1,7 +1,8 @@
-"""Production wiring to existing G01/G02 and all three collection handlers."""
+"""Production wiring to existing G01/G02 and all four collection handlers."""
 
 import json
 import os
+import secrets
 import signal
 import threading
 from datetime import UTC, datetime
@@ -26,11 +27,13 @@ from xhs_platform.outbox.store import Outbox
 def handler_types():
     from xhs_platform.mobile.notes.collector import NotesCollector
     from xhs_platform.mobile.shops.collector import ShopCollector
+    from xhs_platform.mobile.comments.collector import CommentCollector
 
     return {
         "collect_goods": GoodsCollector,
         "collect_notes": NotesCollector,
         "collect_shop_goods": ShopCollector,
+        "collect_note_comments": CommentCollector,
     }
 
 
@@ -48,11 +51,9 @@ class DeviceRuntime:
             evidence_root=config.evidence_root / device.namespace / "ui",
         )
         self.tools = MobileTools(self.session, {"test_run_id": "collector-device-startup"})
-        prefix = str(
-            self.capture.evidence_root.resolve().relative_to(
-                (Path.cwd() / "data/evidence").resolve()
-            )
-        )
+        prefix = self.capture.evidence_root.resolve().relative_to(
+            (Path.cwd() / "data/evidence").resolve()
+        ).as_posix()
         self.handlers = {
             kind: cls(
                 self.center,
@@ -63,10 +64,24 @@ class DeviceRuntime:
                 evidence_root=self.capture.evidence_root,
                 evidence_prefix=prefix,
                 progress=lambda value: progress(device.device_id, **value),
+                **({"seller_probe_factory": self.seller_probe_factory}
+                   if kind in {"collect_goods", "collect_shop_goods"} else {}),
             )
             for kind, cls in handler_types().items()
             if kind in device.task_types
         }
+
+    def seller_probe_factory(self, gid):
+        from xhs_platform.mobile.goods.seller_probe import SellerProbe
+
+        return SellerProbe(
+            self.capture.backend_factory(self.config.adb_path, self.device.serial),
+            interpreter=self.config.capture_python,
+            confdir=self.config.confdir,
+            port=self.device.capture_port,
+            state_directory=self.config.state_directory,
+            goods_id=gid,
+        )
 
     def prepare(self):
         if self.stop.is_set():
@@ -165,7 +180,8 @@ def run(config):
             from xhs_platform.mobile.multidevice.control import control_path
             path = control_path(config.status_path)
             private_directory(path.parent)
-            control = Control(path, runner.control)
+            control = Control(path, runner.control,
+                              authkey=secrets.token_urlsafe(32) if os.name == "nt" else None)
             control.start()
             try:
                 result = runner.run()

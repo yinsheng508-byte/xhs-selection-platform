@@ -1,0 +1,5 @@
+#!/bin/sh
+# macOS 后台服务管理（launchd）：./scripts/mac/dev start|status|stop
+set -eu
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+exec "$project_root/.venv/bin/python" -m xhs_platform.core.runtime --root "$project_root" "$@"

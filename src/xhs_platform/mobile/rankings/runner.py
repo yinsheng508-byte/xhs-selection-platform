@@ -2,7 +2,6 @@
 
 import json
 import os
-import signal
 import subprocess
 import time
 from datetime import datetime
@@ -14,6 +13,7 @@ from .capture import Capture
 from .device import XHS, Device
 from .identity import search_user, shop_header
 from .models import RankingError, counts, fan_group, now, outcome
+from .process import stop_child, verify_child
 from .qianfan import ingest_page, metric_values
 from .recovery import resolved
 from .store import atomic_json
@@ -41,25 +41,8 @@ def stop_orphan(directory):
     pid = record.get("pid")
     if type(pid) is not int or pid < 2:
         raise RankingError("CAPTURE_CHILD_OWNERSHIP_UNKNOWN", human=True)
-    birth = subprocess.run(
-        ["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True, check=False
-    )
-    if birth.returncode:
-        return
-    command = subprocess.check_output(["ps", "-p", str(pid), "-o", "command="], text=True)
-    if birth.stdout.strip() != record.get("start"):
-        return  # PID reused: this is not our process; never signal it.
-    if "xhs_platform.mobile.rankings.capture" not in command or str(directory) not in command:
-        raise RankingError("CAPTURE_CHILD_OWNERSHIP_UNKNOWN", human=True)
-    os.kill(pid, signal.SIGTERM)
-    for _ in range(30):
-        check = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "stat="], capture_output=True, text=True, check=False
-        )
-        if check.returncode or check.stdout.strip().startswith("Z"):
-            return
-        time.sleep(0.1)
-    raise RankingError("CAPTURE_CHILD_STOP_UNKNOWN", human=True)
+    if verify_child(pid, record.get("start"), directory):
+        stop_child(pid)
 
 
 class Runner:

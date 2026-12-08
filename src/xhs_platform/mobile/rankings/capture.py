@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .models import RankingError
+from .process import process_info
 from .redaction import clean
 from .store import atomic_json
 
@@ -325,7 +326,7 @@ async def serve(directory, port):
     options = Options(
         listen_host="127.0.0.1",
         listen_port=port,
-        confdir=str(Path.home() / ".mitmproxy"),
+        confdir=os.environ.get("XHS_RANK_CONFDIR", str(Path.home() / ".mitmproxy")),
         allow_hosts=[r".*\.xiaohongshu\.com(:\d+)?"],
     )
     master = DumpMaster(options, with_termlog=False, with_dumper=False)
@@ -354,8 +355,12 @@ class Capture:
         atomic_json(self.directory / "capture-context.json", self.context)
 
     def start(self):
-        if not (Path.home() / ".mitmproxy/mitmproxy-ca-cert.pem").is_file():
+        confdir = Path(os.environ.get("XHS_RANK_CONFDIR", Path.home() / ".mitmproxy"))
+        python = Path(os.environ.get("XHS_RANK_CAPTURE_PYTHON", sys.executable))
+        if not (confdir / "mitmproxy-ca-cert.pem").is_file():
             raise RankingError("CAPTURE_CA_NOT_CONFIGURED", human=True)
+        if not python.is_file():
+            raise RankingError("CAPTURE_RUNTIME_UNAVAILABLE", human=True)
         path = self.directory / "capture-events.ndjson"
         self.offset = path.stat().st_size if path.exists() else 0
         with socket.socket() as sock:
@@ -363,17 +368,19 @@ class Capture:
             self.port = sock.getsockname()[1]
         self.begin("preflight")
         self.child = subprocess.Popen(
-            [sys.executable, "-m", __name__, str(self.directory), str(self.port)],
+            [str(python), "-m", __name__, str(self.directory), str(self.port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
+        birth = process_info(self.child.pid)
+        if not birth:
+            raise RankingError("CAPTURE_CHILD_OWNERSHIP_UNKNOWN", human=True)
         atomic_json(
             self.directory / "capture-child.json",
             {
                 "pid": self.child.pid,
-                "start": subprocess.check_output(
-                    ["ps", "-p", str(self.child.pid), "-o", "lstart="], text=True
-                ).strip(),
+                "start": birth["CreationDate"],
             },
         )
         deadline = time.monotonic() + 12

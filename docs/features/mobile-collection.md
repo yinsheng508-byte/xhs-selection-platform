@@ -6,7 +6,7 @@
 
 在正常小红书App中搜索和浏览，收集商品、笔记、店铺商品或评论资料，保留来源与证据，供后续查询和选品。它解决“先发现和整理对象”的问题；每天持续跟踪已知链接属于[Web监控](web-workbench.md)。
 
-当前本地路线为Mac + MuMu。Windows推荐雷电，但需要先完成项目适配，不能直接照本页启动执行器。
+Mac 使用 MuMu，Windows 使用雷电，代码相同。下文命令以 Mac 为例；Windows 的路径、证书安装和执行器配置写法见 [Windows 安装指南](../installation/windows.md)（第五～七步），环境变量写成 `$env:XHS_API_PORT='18001'; uv run …`。
 
 ## 运行前需要什么
 

@@ -18,6 +18,7 @@ SHOP_HOSTS = frozenset({SHOP_HOST, "mall.rnote.com"})
 SHOP_LIST = "/api/store/guide/components/vision/core/shop"
 SHOP_MORE = SHOP_LIST + "/loadmore"
 SHOP_HEADER = "/api/store/guide/components/shop_top_region"
+PROFILE_LIST = "/api/store/personal/get_card_list"
 
 
 @dataclass(frozen=True)
@@ -28,21 +29,26 @@ class ShopContext:
     shard_id: str
     attempt_id: str
     seller_id: str
+    profile_user_id: str | None = None
     page_type: str = "shop_detail"
     lease_token: str = field(default="", repr=False)
 
     def __post_init__(self):
-        if self.page_type != "shop_detail" or any(
+        if (self.page_type != "shop_detail"
+                or self.profile_user_id is not None and text(self.profile_user_id, 256) is None
+                or any(
             text(getattr(self, k), 256) is None
             for k in ("agent_id", "device_id", "task_id", "shard_id", "attempt_id", "seller_id")
-        ):
+        )):
             raise CaptureError("invalid_shop_context", "validation")
 
     def public(self):
         return {k: v for k, v in asdict(self).items() if k != "lease_token"}
 
     def matches(self, request):
-        return request.params.get("seller_id") == self.seller_id
+        return (request.params.get("seller_id") == self.seller_id
+                and (self.profile_user_id is None
+                     or request.params.get("profile_user_id") == self.profile_user_id))
 
     def scope_key(self, request):
         return request.params.get("seller_id")
@@ -110,6 +116,43 @@ class ShopRequest(Request):
             if self.params.get("kind") == "header"
             else "https://" + self.host + SHOP_LIST
         )
+
+
+@dataclass(frozen=True)
+class ProfileShopRequest(Request):
+    host: str = field(default=SHOP_HOST, kw_only=True)
+
+    @classmethod
+    def from_flow(cls, url, started_at, method, context):
+        try:
+            u = urlsplit(url)
+            if (u.scheme != "https" or u.hostname != SHOP_HOST or u.path != PROFILE_LIST
+                    or u.port not in (None, 443) or u.username or u.password or u.fragment
+                    or method != "GET" or context.profile_user_id is None):
+                return None
+            values = parse_qs(u.query, keep_blank_values=True, max_num_fields=40)
+            page = values.get("page", [])
+            users = values.get("app_user_id", [])
+            hosts = values.get("host_id", [])
+            sellers = values.get("seller_id", [])
+            valid = (valid_time(started_at) and len(page) == len(users) == len(hosts) == 1
+                     and len(sellers) == 1 and users == hosts == [context.profile_user_id]
+                     and sellers[0] in ("", context.seller_id)
+                     and page[0].isascii() and page[0].isdigit()
+                     and len(page[0]) < 18)
+            platform_page = int(page[0]) if valid else 0
+            valid = valid and platform_page < 4096
+            params = (("kind", "profile_list"), ("seller_id", context.seller_id),
+                      ("profile_user_id", users[0] if users else ""),
+                      ("platform_page", str(platform_page)),
+                      ("page", str(platform_page + 1)))
+            return cls(params, started_at, valid, host=u.hostname)
+        except (ValueError, TypeError):
+            return None
+
+    @property
+    def safe_url(self):
+        return "https://" + self.host + PROFILE_LIST
 
 
 def parse_context(value):

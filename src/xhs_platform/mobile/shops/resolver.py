@@ -57,6 +57,12 @@ def resolve(conn, *, seller_id=None, goods_id=None, link=None):
                 .first()
             )
     seller_id = platform_id(seller_id)
+    navigation_goods_id = goods_id or conn.scalar(
+        select(goods.c.goods_id)
+        .where(goods.c.seller_id == seller_id, goods.c.deleted_at.is_(None))
+        .order_by(goods.c.last_seen_at.desc(), goods.c.goods_id)
+        .limit(1)
+    )
     conn.execute(
         insert(shops)
         .values(seller_id=seller_id)
@@ -95,7 +101,7 @@ def resolve(conn, *, seller_id=None, goods_id=None, link=None):
     )
     return ShopScope(
         seller_id=seller_id,
-        source_goods_id=goods_id,
+        source_goods_id=navigation_goods_id,
         evidence_ref=str(origin["evidence_ref"]) if origin and origin["evidence_ref"] else None,
     ).model_dump() | {
         "identity_method": "catalog_goods_seller" if goods_id else "explicit_seller",

@@ -4,7 +4,8 @@ from xhs_platform.mobile.device.protocol import MobileError
 
 PACKAGE = 'com.xingin.xhs'
 PAGE_TYPES = ('home', 'search_input', 'search_assistant', 'search_goods_results', 'search_notes_results',
-              'goods_detail', 'note_detail', 'user_profile', 'shop_detail', 'risk_challenge', 'unknown')
+              'goods_detail', 'note_detail', 'user_profile', 'shop_profile', 'shop_detail',
+              'risk_challenge', 'unknown')
 
 
 def detect(observation):
@@ -42,10 +43,14 @@ def detect(observation):
     if activity == 'com.xingin.search_agent_page.SearchAgentPageActivity' and '问一问' in labels and any('接着问' in label for label in labels):
         result.update(page_type='search_assistant', reasons=['search_assistant_activity', 'question_ui'])
     elif 'Search' in activity:
-        if ('商品' in selected and {'综合', '销量'} <= labels
+        goods_ready = ({'综合', '销量'} <= labels
+                       or '综合' in selected and any('已售' in x for x in labels))
+        scrolled_goods = (sum('已售' in x for x in labels) >= 2
+                          and any(x.startswith('¥') for x in labels))
+        if ('商品' in selected and goods_ready or scrolled_goods
                 or nav_goods and {'搜索', '返回'} <= labels):
             result.update(page_type='search_goods_results', reasons=['search_activity', 'selected_goods_navigation', 'search_or_sort_controls'],
-                          content_state='network_error' if network_error else ('ready' if {'综合', '销量'} <= labels else 'loading'))
+                          content_state='network_error' if network_error else ('ready' if goods_ready or scrolled_goods else 'loading'))
         elif selected & {'笔记', '全部', '图文', '视频'} and not ('商品' in selected):
             result.update(page_type='search_notes_results', reasons=['search_activity', 'selected_notes_tab'])
         elif any('EditText' in n.get('class', '') and (n.get('focused') == 'true'
@@ -61,6 +66,11 @@ def detect(observation):
                       content_state='network_error' if {'网络异常', '刷新重试'} <= labels else 'ready')
     elif any(t in activity for t in ('NoteDetail', 'DetailFeed', 'NoteFeed')) and labels & {'评论', '说点什么...'}:
         result.update(page_type='note_detail', reasons=['note_activity', 'comment_ui'])
+    elif any(t in activity for t in ('UserActivity', 'UserProfile', 'NewOtherUser')) and (
+        ('店铺' in selected or '已选定店铺' in labels) and {'综合', '销量'} <= labels
+    ):
+        result.update(page_type='shop_profile', reasons=['profile_activity', 'selected_shop_tab'],
+                      content_state='network_error' if network_error else 'ready')
     elif any(t in activity for t in ('UserActivity', 'UserProfile', 'NewOtherUser')) and {'关注', '粉丝'} <= labels:
         result.update(page_type='user_profile', reasons=['profile_activity', 'profile_ui'])
     elif any(t in activity for t in ('IndexActivity', 'MainActivity')) and {'首页', '我'} <= labels:

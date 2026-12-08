@@ -73,7 +73,7 @@ class Evidence:
         try:
             atomic_json(path, payload)
             record = {
-                "relative_path": str(path.relative_to(self.root)),
+                "relative_path": path.relative_to(self.root).as_posix(),
                 "kind": kind,
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "size_bytes": path.stat().st_size,

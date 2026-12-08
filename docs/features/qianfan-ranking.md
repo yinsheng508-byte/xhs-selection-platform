@@ -19,7 +19,7 @@
 - 当前设备适配：Mac、标准MuMu安装位置、第一台（index0）正在运行的模拟器。
 - 同一模拟器已安装千帆与小红书，本人登录正常，并完成抓包证书信任。
 - 不需要先安装PostgreSQL、API或Web；报告与断点存在本机私有目录。
-- Windows雷电是推荐的后续适配方向，本版没有可直接使用的雷电榜单适配器。
+- Windows 已完成雷电实例发现、设备锁、抓包子进程和断点报告适配；登录千帆后的完整榜单与店铺前三流程尚待验收，首次使用请先小范围试跑。
 - 同一设备不要同时跑普通手机采集或另一个榜单执行器。
 
 ## 独立安装
@@ -35,6 +35,8 @@ uv pip install --python .venv-ranking/bin/python -e . -r requirements-ranking.tx
 ```
 
 榜单依赖与主环境隔离。它自己启动抓包子进程，不需要普通采集的`collector.json`和`capture_python`字段。当前证书路径检查为`~/.mitmproxy/mitmproxy-ca-cert.pem`；文件存在与App真正信任需要分别核验。
+
+Windows 使用独立环境时，把命令中的 `.venv-ranking/bin/` 换成 `.venv-ranking\\Scripts\\`，并在运行前设置 `XHS_RANK_LDPLAYER_DIR`、`XHS_RANK_LDPLAYER_INDEX`、`XHS_RANK_CAPTURE_PYTHON`、`XHS_RANK_CONFDIR`。具体预检和实例绑定见 [Windows 指南](../installation/windows.md)。
 
 ## 创建一次正式运行
 

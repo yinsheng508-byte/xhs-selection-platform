@@ -43,6 +43,7 @@ class GoodsCollector:
         evidence_prefix="goods",
         progress=None,
         hook=None,
+        seller_probe_factory=None,
     ):
         self.center, self.tools, self.box, self.device_id = center, tools, box, device_id
         self.capture_factory = capture_factory
@@ -50,6 +51,7 @@ class GoodsCollector:
         self.evidence_prefix = evidence_prefix
         self.progress = ProgressOutput(progress)
         self.hook = hook or (lambda phase, pub: None)
+        self.seller_probe_factory = seller_probe_factory
         self.manager = None
 
     def summary(self, state, shard=None):
@@ -219,7 +221,7 @@ class GoodsCollector:
                         {
                             "evidence_ref": {
                                 "kind": "suggestions_ui",
-                                "relative_path": str(path.relative_to(self.evidence_root)),
+                                "relative_path": path.relative_to(self.evidence_root).as_posix(),
                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                                 "size_bytes": path.stat().st_size,
                                 "captured_at": at.isoformat(),
@@ -400,6 +402,8 @@ class GoodsCollector:
         book = self.book_class(state, limits.target)
         state["phase"] = "recovering"
         state["stop_reason"] = None
+        for previous_attempt_error in ("cleanup_error", "resource_cleanup_error", "internal_error"):
+            state.pop(previous_attempt_error, None)
         self.progress(self.summary(state, shard))
         error = None
         reason = None
@@ -555,7 +559,7 @@ class GoodsCollector:
                             "at": observed.get("captured_at"),
                         },
                     )
-                    state["failure_evidence"] = str(path.relative_to(self.evidence_root))
+                    state["failure_evidence"] = path.relative_to(self.evidence_root).as_posix()
                 except OSError:
                     state["failure_evidence_error"] = "EVIDENCE_WRITE_FAILED"
         except Exception as exc:  # noqa: BLE001 -- sanitized last boundary, always owned cleanup
@@ -610,7 +614,7 @@ class GoodsCollector:
             state["stage"] = "settle_list"
             try:
                 pub.checkpoint()
-                complete(pub, actions)
+                complete(pub, actions, self.seller_probe_factory)
                 state["stage"] = "finish"
                 error = None
             except CoreError as exc:

@@ -65,7 +65,9 @@ def execute(device, adb_path, serial, op, params, emit, *, audit=None):
 
     def screen():
         # Focus and geometry must come from the same current primary display.
-        return display_state(shell('dumpsys', 'window', 'displays'))
+        # Android 9 places mCurrentFocus in the window root, outside the
+        # "displays" section. The full dump keeps focus and geometry together.
+        return display_state(shell('dumpsys', 'window'))
 
     def current():
         return screen()['current']

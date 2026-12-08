@@ -1,143 +1,142 @@
 # 小红书采集与选品监控平台
 
-把「发现商品」「筛选店铺」「持续跟踪销量变化」连接起来，供个人研究和团队选品使用。
+把「发现商品 → 筛选店铺 → 持续跟踪销量变化」串起来，供个人研究和团队选品使用。
 
-你可以用它做三件事：**在手机模拟器里采集商品和笔记，用千帆榜单寻找低粉账号与店铺，在 Web 工作台里持续监控商品和店铺。** 三项功能可以分别使用，不必一次安装全部组件。
+- **手机模拟器采集**：按关键词采集商品、笔记、店铺商品和评论。
+- **千帆榜单采集**：从成交榜前 200 名中找出粉丝少于 2,000 的账号，再看关联店铺销量前三。
+- **Web 工作台**：添加商品/店铺链接，每天跟踪累计销量、趋势和日增估算。
 
-## 领取与访问
+三项功能可以分开用，只装自己需要的部分。
 
-**本仓库为私有资料，仅向审核通过的学员提供访问。** 请先注册自己的GitHub账号，按老师公布的申请方式提交学员身份和GitHub用户名，无需提供邮箱。老师核验后安排授权；收到GitHub邀请时，登录同一个账号接受邀请，再阅读和下载源码。
+> 本仓库为私有资料，仅向审核通过的学员开放。请按老师公布的方式提交学员身份和 GitHub 用户名，收到邀请后用同一账号接受，再下载源码。未授权时打开链接会显示 404，这不代表项目被删除。请勿转发给未授权人员。
 
-未获授权、未接受邀请或登录了其他账号时，链接可能显示404，这不代表项目已删除。领取申请入口以老师后续公布为准；当前尚未提供自动申请页面，仓库链接不是自动审批入口。请按课程约定使用源码，不转发给未授权人员。
+## 一、先选你的电脑
 
-> 当前是源码版，需要自己的电脑、账号和运行环境。没有开箱即用的 Windows `.exe` 或 Mac `.dmg` 安装包。Mac 的采集路线使用 MuMu；Windows 推荐雷电，但当前采集与千帆代码还没有完成雷电适配。下文会分清可用能力和待适配范围。
+**Mac 和 Windows 使用同一份代码**，程序会自动识别系统。区别只在于安装脚本和模拟器：
 
-## 从你的目标开始
+| | Mac | Windows |
+|---|---|---|
+| 模拟器 | MuMu | 雷电 9（官方本地 64 位版） |
+| 安装脚本 | `scripts/mac/setup.sh` | `scripts/windows/setup.ps1` |
+| 启动 / 停止 | `scripts/mac/dev start \| status \| stop` | `scripts/windows/dev.ps1 start \| status \| stop` |
+| 模拟器工具 | — | `scripts/windows/ldplayer-preflight.ps1`、`ldplayer-install-ca.ps1` |
+| 详细指南 | [Mac 安装指南](docs/installation/macos.md) | [Windows 安装指南](docs/installation/windows.md) |
 
-| 你想做什么 | 选哪个模块 | 准备什么 | 从哪里开始 |
-|---|---|---|---|
-| 按关键词发现商品，保留笔记、店铺或评论资料 | 手机模拟器采集 | Mac、MuMu、自己的 App 登录态、数据库 | [手机采集手册](docs/features/mobile-collection.md) |
-| 从成交榜找低粉账号，再查看关联店铺销量前三 | 千帆榜单采集 | Mac、MuMu 第一台模拟器、千帆和小红书登录态 | [千帆榜单手册](docs/features/qianfan-ranking.md) |
-| 已经有商品/店铺链接，希望每天跟踪变化 | Web 工作台 | 已部署的网站，或自己的 Linux 服务端 | [Web 工作台手册](docs/features/web-workbench.md) |
-| 让 AI 帮我安装和配置 | AI 安装流程 | 能访问本地文件和终端的编程助手 | [复制 AI 安装提示词](docs/installation/ai-setup.md) |
-| 我的电脑是 Windows | Windows 路线 | 推荐雷电；先确认当前支持范围 | [Windows 与雷电指南](docs/installation/windows.md) |
+自建长期运行的 Web 监控服务推荐 Linux 服务器，见 [Linux 部署](docs/deployment.md)。**只想用老师已部署好的 Web 工作台？用浏览器打开网址即可，什么都不用装。**
 
-**只使用别人已经部署好的 Web 工作台时，用浏览器访问即可，不需要安装 Python、数据库或模拟器。**
+## 二、各功能需要准备什么
 
-## 三个模块分别做什么
+| 你想做什么 | 需要安装 | 使用手册 |
+|---|---|---|
+| 按关键词发现商品、笔记、评论 | Python 依赖 + PostgreSQL + 模拟器 + 抓包环境 | [手机采集](docs/features/mobile-collection.md) |
+| 从千帆成交榜找低粉账号和店铺 | 千帆独立环境 + 模拟器（不需要数据库和 Web） | [千帆榜单](docs/features/qianfan-ranking.md) |
+| 自己运行 Web 工作台做每日监控 | Python 依赖 + PostgreSQL + 前端 + Chromium | [Web 工作台](docs/features/web-workbench.md) |
 
-### 1. 手机模拟器采集：发现和整理资料
+## 三、5 步完成安装
 
-在已登录的 Android App 中进行正常搜索和浏览，通过原生页面操作与被动响应接收采集结果。
+以下以「本机运行 Web 工作台 + 手机采集」为例。每一步的详细说明见对应平台指南。
 
-- 商品：按关键词和排序采集，保留商品身份、名称、价格、销量原文、精度、店铺及来源。
-- 笔记：按任务采集列表和详情，并保留明确存在的商品关系。
-- 店铺商品：按指定店铺执行采集，不凭名称猜店铺身份。
-- 评论：支持指定笔记及关键词计划下的评论、回复采集。
-- 数据先经过任务、分片和正式回执；设备端缓冲不会直接冒充中心入库结果。
+**1. 安装基础工具**：Git、[uv](https://docs.astral.sh/uv/)、Node.js（20.19+ / 22.12+）、pnpm 11.2.2、PostgreSQL 16。
 
-适合「我还不知道该监控哪些商品」的阶段。开始时建议只做一个关键词、一个设备、少量目标，核对结果后再增加范围。具体任务类型需要显式启用，默认执行器只处理商品。
-
-### 2. 千帆榜单采集：从账号榜找到店铺和商品
-
-固定流程为：
-
-```text
-千帆成交榜前 200 名账号
-  → 筛出账号粉丝少于 2,000 的对象
-  → 核对小红书账号与关联店铺
-  → 读取店铺销量排序前三件商品
-  → 导出 Excel、Markdown、JSON 和证据索引
+```sh
+# Mac（需先装 Homebrew：https://brew.sh/）
+brew install git uv node@24 postgresql@16
+npm install --global pnpm@11.2.2
 ```
 
-保留真实排名、账号与店铺的身份对应关系。店铺少于三件、销量字段缺失、账号没有完成处理，会分别说明，不用后面的商品补成“前三”。
+```powershell
+# Windows（PowerShell）
+winget install --id Git.Git --exact
+winget install --id astral-sh.uv --exact
+winget install --id OpenJS.NodeJS.LTS --exact
+npm install --global pnpm@11.2.2
+# PostgreSQL 16 从官网下载安装：https://www.postgresql.org/download/windows/
+```
 
-这是一条独立流程：**不需要先部署 Web 或 PostgreSQL，也不会自动把榜单商品加入每日监控。** 当前适配的是 Mac 的 MuMu 第一台模拟器。内部项目的快捷指令和按日期排除历史账号的临时适配，不属于本仓通用 CLI 的内置能力。
+**2. 下载源码**
 
-### 3. Web 工作台：长期观察与筛选
+```sh
+git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
+cd xhs-selection-platform
+```
 
-- 添加商品/店铺完整链接或分享短链；运营也可上传资料。
-- 商品与店铺分别监控，查看累计销量、趋势、日增估算和七日指标。
-- 支持分类、收藏、排序、筛选及运营数据管理。
-- 查看导入进度和首次采集回执，区分排队、采集中、失败与有效结果。
-- 按北京时间安排每日监控，经过采样、计算和稳定数据版发布，再供页面读取。
-- 概览、列表、榜单和正式导出使用相同数据版，减少浏览期间数据跳动。
-- 同一浏览器 Cookie 丢失时，可尝试通过本地恢复秘密找回学员身份与收藏。
+**3. 运行安装脚本**（按锁文件装依赖、生成 `.env`、自动做环境自检）
 
-**网页展示的是平台公开计数及其推算结果，不能当作真实订单明细或保证收益的依据。** 首次采样通常只能建立基线；缺失、真实零、概数和不可计算会分别处理。
+```sh
+# Mac
+./scripts/mac/setup.sh --with-capture
+```
 
-## Mac、Windows 和服务端怎么选
+```powershell
+# Windows
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -WithCapture
+```
 
-这里的“版本”指安装与运行路线，使用的是同一套源码，并非两个已经打包的桌面软件。
+不需要手机采集可去掉 `--with-capture` / `-WithCapture`；需要 Web 每日监控再加 `--with-browser` / `-WithBrowser`。
 
-| 路线 | 推荐环境 | 当前状态 | 适合谁 |
-|---|---|---|---|
-| Mac 本地采集版 | macOS + MuMu + Python 3.12 | 手机采集和千帆已有真实使用证据；新机器仍需逐项验证 | 需要本地采集、榜单报告的用户 |
-| Windows 雷电准备路线 | Windows + 雷电官方本地版 | 可准备依赖、登录和 ADB；本项目采集与千帆适配待完成 | 希望后续使用雷电的用户 |
-| Web 服务端版 | Linux + PostgreSQL 16 + 浏览器采集环境 | 包含已上线运行的主线代码；自己的服务器需要重新验收 | 需要持续监控和多人浏览的用户 |
-| Web 浏览器使用端 | Windows / Mac 等桌面浏览器 | 访问已部署站点即可 | 只想查看和添加监控对象的用户 |
+**4. 建数据库并填写 `.env`**：为本项目建一个专用数据库和账号（步骤见平台指南），把 `.env` 里的 `REPLACE_ME` 换成你的密码，然后：
 
-Windows 原生运行受 POSIX 文件锁、进程管理、Mac 抓包依赖和 MuMu 路径限制。**安装雷电、ADB 连接成功或改一个路径，都不等于本项目的 Windows 采集已经适配。** WSL2 也不会自动解决 Windows 模拟器与采集进程之间的连接问题。详细边界见 [平台指南](docs/installation/README.md)。
+```sh
+uv run alembic upgrade head
+uv run python scripts/doctor.py   # 再检查一遍，全部 ✅ 即可
+```
 
-## 最快的安装方式：让 AI 按指南配置
+**5. 启动**
 
-先完成学员审核、接受访问邀请，并在本机登录获授权的GitHub账号。然后准备一个能执行本地终端命令、读写项目文件的 AI 编程助手，把以下内容发给它：
+```sh
+./scripts/mac/dev start                                                   # Mac
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\dev.ps1 start    # Windows
+```
+
+浏览器打开 <http://127.0.0.1:15173>。第一次使用先创建运营账号：`uv run python -m xhs_platform.workbench.cli invite 我的账号 --role operator`，然后在登录页切换到「运营登录」。
+
+## 四、让 AI 帮你安装
+
+不熟悉命令行时，可以用能操作本机终端的 AI 编程助手（如 Claude Code、Codex）。把下面这段发给它：
 
 ```text
 请帮我安装这个项目：https://github.com/yinsheng508-byte/xhs-selection-platform
-
-这是私有仓库。请先确认我已获授权、接受邀请，并在本机完成GitHub认证。
-不要向我要其他人的账号，不把访问令牌写进聊天或仓库URL。
-先读取 README.md 和 docs/installation/ai-setup.md，自动检测我的操作系统。
-我的目标是：【手机商品采集 / 千帆榜单 / 自建 Web / 只使用现有 Web】。
-请按对应平台指南，只安装我需要的组件，优先复用已安装且兼容的工具。
-
-Mac 使用 MuMu；Windows 推荐雷电，但当前原生采集和千帆适配未完成。
-不要把环境准备完成写成 Windows 采集已可用，也不要悄悄修改产品代码来绕过限制。
-
-请实际检查依赖、配置、命令入口和服务状态，并逐项报告结果。
-涉及本机权限窗口、App 登录、验证码或证书信任时，告诉我需要亲自完成的步骤。
-请把凭据只保存在私有配置中。安装结束不自动启动大规模采集或恢复已有任务。
+这是私有仓库，请先确认我本机的 GitHub 账号已获授权，不要把 Token 写进聊天或 URL。
+先读 README.md 和 docs/installation/ai-setup.md，自动判断我是 Mac 还是 Windows，
+使用 scripts/ 下对应平台的安装脚本。
+我的目标是：【手机商品采集 / 千帆榜单 / 本机 Web 工作台】。
+只装我需要的部分；遇到系统授权、App 登录、验证码、证书信任时告诉我怎么操作。
+密码只写进 .env，不要显示在聊天里。装完先不要开始大规模采集。
 ```
 
-不熟悉命令行也可以直接使用这段提示词。它不是一键安装脚本；AI 必须确实具备访问你电脑的能力。普通网页聊天无法替你安装本机软件。
+更细的分阶段流程见 [AI 安装指南](docs/installation/ai-setup.md)。
 
-- **Mac：** [从零安装 MuMu 与本地服务](docs/installation/macos.md)
-- **Windows：** [安装雷电、让 AI 检测连接并识别待适配项](docs/installation/windows.md)
-- **Linux / 自建 Web：** [部署指南](docs/deployment.md)
-- **AI 详细流程：** [分阶段安装、配置和验收](docs/installation/ai-setup.md)
+## 五、当前平台支持情况
 
-## 装完后如何知道真的可用
+| 功能 | Mac + MuMu | Windows + 雷电 |
+|---|---|---|
+| 商品采集（列表 / 卖家身份补全） | ✅ | ✅ |
+| 笔记列表与详情、指定笔记评论 | ✅ | ✅ |
+| 店铺商品采集 | ✅ | ✅ |
+| 千帆榜单 | ✅ | ⚠️ 设备适配已完成，完整榜单流程待验收 |
+| 两台模拟器同时采集 | ✅ | ⚠️ 可并行启动，同时完成采集待验收 |
+| 本机 Web 工作台 | ✅ | ✅ |
 
-| 阶段 | 通过标准 |
-|---|---|
-| 工具准备 | Python、依赖和所需工具版本可读取；模拟器可被唯一识别 |
-| 程序检查 | CLI 帮助、迁移检查、前端构建通过；Windows 未适配项明确记录 |
-| 本地服务 | 数据库身份正确、API 健康；需要 Web 时可登录自己的工作台 |
-| 有限业务验证 | 手机看正式入库与缓冲收尾；千帆看实际覆盖与报告；Web 看采样、计算和发布 |
+✅ 表示已经过真实小样本验证；换一台电脑后仍建议先用 1 个关键词、少量目标试跑，确认结果正常再扩大范围。目前没有 `.exe` / `.dmg` 安装包，都是源码安装。
 
-“安装完成”“进程健康”“任务完成”“结果已经展示”分别表示不同阶段。AI 应给出已通过、未测试和需要你处理的项目。排查入口见 [常见问题](docs/faq.md)。
-
-## 使用手册与技术资料
+## 六、文档导航
 
 | 文档 | 内容 |
 |---|---|
-| [安装路线总览](docs/installation/README.md) | 选择系统、组件与安装顺序 |
-| [手机模拟器采集](docs/features/mobile-collection.md) | 关键词任务、配置、入库、停止与结果核对 |
-| [千帆榜单](docs/features/qianfan-ranking.md) | 固定范围、独立安装、断点状态、五表和覆盖 |
-| [Web 工作台](docs/features/web-workbench.md) | 登录、添加监控、导入、指标、Worker 与数据发布 |
-| [命令导航](docs/usage.md) | 常用入口、端口与环境区分 |
-| [Linux 部署](docs/deployment.md) | 镜像、数据库、HTTPS、备份与更新 |
-| [系统结构与数据语义](docs/architecture.md) | 数据流、算法、来源和模块边界 |
-| [常见问题](docs/faq.md) | 安装、设备、登录、无数据、恢复与更新 |
-| [更新记录](CHANGELOG.md) | 每次公开同步的范围 |
+| [安装路线总览](docs/installation/README.md) | 选择系统、组件、工具版本 |
+| [Mac 安装指南](docs/installation/macos.md) / [Windows 安装指南](docs/installation/windows.md) | 从零安装、数据库、模拟器、启动 |
+| [手机采集](docs/features/mobile-collection.md) · [千帆榜单](docs/features/qianfan-ranking.md) · [Web 工作台](docs/features/web-workbench.md) | 三个功能的使用手册 |
+| [命令速查](docs/usage.md) | 常用命令、端口 |
+| [常见问题](docs/faq.md) | 安装、设备、登录、无数据等排查 |
+| [Linux 部署](docs/deployment.md) · [系统结构](docs/architecture.md) | 服务端部署与数据说明 |
+| [更新记录](CHANGELOG.md) | 每次更新的内容 |
 
-## 当前源码与发布范围
+## 使用须知
 
-业务源码基线为 `f265c99ed5a5bb992f7b78969c07156462c7ddeb`，本次代码同步覆盖旧公开版之后的 65 个主线提交。这个分发仓库使用独立发布历史，其提交 SHA 与原始开发 SHA 不相同；仓库现已改为私有，旧记录中的“公开发布”仅描述当时状态。文档更新也不代表业务源码又发了一版；准确来源、397 个固定输入和安装模板例外见 [SOURCE_BASELINE.json](SOURCE_BASELINE.json)。
-
-已包含稳定数据版、v3 指标能力、千帆榜单、身份恢复等主线功能。未验收的手机效率、断词续采、作者全店等候选，以及 Windows 雷电适配，不能视为已发布完成。新环境默认计算指针仍可能为 v2；升级源码不会自动完成历史复算和算法切换。
-
-本仓提供源码、迁移、依赖、安装模板和使用说明，不附带真实数据、账号、Cookie、设备配置、证书私钥、备份、内部开发记录或测试。AI 报告的完整导入校验依赖未公开的内部结构契约，不属于本仓可独立交付的完整能力；核心采集、监控、Web 和数据集导出不依赖该契约。
-
-只在自己有权访问的账号与数据范围内使用。App 登录、验证码和明确限制由本人处理；保留任务、错误和已确认结果，按实际恢复规则继续。
+- 网页展示的是平台公开计数及推算结果，不是真实订单明细，也不代表收益承诺。
+- 只在自己有权访问的账号和数据范围内使用；App 登录、验证码由本人处理，不要通过换账号、改设备标识来绕过平台限制。
+- 仓库不含任何真实数据、账号、Cookie、证书私钥或设备配置；你的 `.env`、`data/` 目录也不会被提交到 Git。
+- 站点名称可在 `apps/web/.env.local` 中用 `VITE_BRAND_NAME`、`VITE_LOGIN_NOTICE` 自定义，Logo 替换 `apps/web/public/brand-logo.png`。

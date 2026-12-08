@@ -19,19 +19,37 @@ def resumed_identity(dump):
     if not isinstance(dump, str) or len(dump) > 1024 * 1024:
         return empty
     top = re.search(r"topResumedActivity=ActivityRecord\{([^}]+)\}", dump)
-    if not top or "com.xingin.xhs/" not in top[1]:
+    if top:
+        resumed = top[1]
+    else:
+        # Android 9 reports a single mResumedActivity instead.
+        matches = re.findall(
+            r"^\s*mResumedActivity:\s*ActivityRecord\{([^}]+)\}", dump, re.MULTILINE
+        )
+        resumed = matches[0] if len(matches) == 1 else ""
+    if "com.xingin.xhs/" not in resumed:
         return empty
-    block = re.search(r"\* Hist\s+#\d+: ActivityRecord\{" + re.escape(top[1]) + r"\}([^*]+)", dump)
+    block = re.search(
+        r"\* Hist\s+#\d+: ActivityRecord\{" + re.escape(resumed) + r"\}([^*]+)", dump
+    )
     if not block or "state=RESUMED" not in block[1]:
         return empty
     urls = re.findall(r"^\s*Intent \{[^\n]*\bdat=(xhsdiscover://[^\s}]+)", block[1], re.MULTILINE)
     if len(urls) != 1:
         return empty
     gid, seller = native_goods_id(urls[0]), native_seller_id(urls[0])
-    if gid and "GoodsDetail" in top[1]:
+    if gid and "GoodsDetail" in resumed:
         return {"kind": "goods", "platform_id": gid, "method": "resumed_activity_intent_v1"}
-    if seller and "ShopDetail" in top[1]:
+    if seller and "ShopDetail" in resumed:
         return {"kind": "shop", "platform_id": seller, "method": "resumed_activity_intent_v1"}
+    url = urlsplit(urls[0])
+    if ("OtherUser" in resumed or "UserProfile" in resumed) and (
+        url.scheme == "xhsdiscover" and url.netloc == "user"
+        and identity(url.path.removeprefix("/"))
+        and parse_qsl(url.query, keep_blank_values=True) == [("tab", "goods")]
+    ):
+        return {"kind": "user_profile", "platform_id": url.path[1:],
+                "method": "resumed_activity_intent_v1"}
     return empty
 
 
@@ -78,7 +96,7 @@ def _evidence(pub, gid, item, proof, seller):
         {
             "evidence_ref": {
                 "kind": "goods_seller_identity_projection",
-                "relative_path": str(path.relative_to(pub.evidence_root)),
+                "relative_path": path.relative_to(pub.evidence_root).as_posix(),
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "size_bytes": path.stat().st_size,
                 "captured_at": at.isoformat(),
@@ -88,7 +106,14 @@ def _evidence(pub, gid, item, proof, seller):
     )
 
 
-def read_seller(actions, gid):
+def read_seller(actions, gid, probe_factory=None):
+    if probe_factory is not None:
+        with probe_factory(gid) as probe:
+            return _read_seller(actions, gid, probe)
+    return _read_seller(actions, gid, None)
+
+
+def _read_seller(actions, gid, probe):
     actions.step("app.open")
     actions.step("app.goods", goods_id=gid)
     detail = actions.step("ui.dump")
@@ -119,6 +144,11 @@ def read_seller(actions, gid):
             return next(iter(sellers)), proof
     if parsed and identity(parsed["fields"].get("seller_id")):
         return parsed["fields"]["seller_id"], proof
+    if probe is not None:
+        record = probe.read(timeout=8)
+        if record is not None:
+            return record["seller_id"], proof | {"seller_method": record["method"],
+                "seller_probe": record}
     # The native product footer exposes a normal shop entry even when share
     # produces only a short link. Follow it only after proving the goods above;
     # the new resumed shop's own Intent must independently prove its seller.
@@ -177,7 +207,7 @@ def read_seller(actions, gid):
     return seller, proof
 
 
-def complete(pub, actions):
+def complete(pub, actions, probe_factory=None):
     reconcile(pub)
     policy = pub.state["detail_policy"]
     if policy == "list_only":
@@ -201,7 +231,7 @@ def complete(pub, actions):
                 item.pop("inflight_observation", None)
                 observation = None
             if observation is None:
-                seller, proof = read_seller(actions, gid)
+                seller, proof = read_seller(actions, gid, probe_factory)
                 if not seller:
                     item.update(status="missing", code="SELLER_ID_MISSING")
                     pub.checkpoint()

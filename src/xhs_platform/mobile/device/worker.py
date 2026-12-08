@@ -17,6 +17,8 @@ def watch_parent(parent_pid):
     # Keep the inherited device lock until this executor and its subprocesses stop.
     while os.getppid() == parent_pid:
         time.sleep(.1)
+    if os.name == "nt":
+        os._exit(1)
     os.killpg(os.getpgrp(), signal.SIGKILL)
 
 
