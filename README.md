@@ -8,7 +8,7 @@
 
 三项功能可以分开用，只装自己需要的部分。
 
-> 本仓库为私有资料，仅向审核通过的学员开放。请按老师公布的方式提交学员身份和 GitHub 用户名，收到邀请后用同一账号接受，再下载源码。未授权时打开链接会显示 404，这不代表项目被删除。请勿转发给未授权人员。
+> 本仓库公开，无需 GitHub 账号即可下载：`git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git`。数据仅用于选品学习与交流，请遵守平台规则，控制采集频率。
 
 ## 一、先选你的电脑
 
@@ -99,7 +99,6 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\dev.ps1 start    # Wind
 
 ```text
 请帮我安装这个项目：https://github.com/yinsheng508-byte/xhs-selection-platform
-这是私有仓库，请先确认我本机的 GitHub 账号已获授权，不要把 Token 写进聊天或 URL。
 先读 README.md 和 docs/installation/ai-setup.md，自动判断我是 Mac 还是 Windows，
 使用 scripts/ 下对应平台的安装脚本。
 我的目标是：【手机商品采集 / 千帆榜单 / 本机 Web 工作台】。

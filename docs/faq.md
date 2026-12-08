@@ -2,9 +2,9 @@
 
 [返回总说明](../README.md) · [AI安装指南](installation/ai-setup.md)
 
-## 仓库链接显示404，或clone提示Repository not found
+## clone 很慢或失败
 
-仓库已经改为私有。先确认老师已完成学员核验与授权，自己已接受邀请，并且浏览器与本机Git使用的是同一个获授权GitHub账号。未授权访问404是正常结果。领取申请由老师或课程指定渠道收集，不是点开私有链接就自动发起申请。不要索要他人的Token或共用账号，按[认证说明](installation/ai-setup.md#先完成私有仓库授权)配置本人访问。
+仓库是公开的，不需要登录 GitHub。clone 失败多为网络问题：换个网络或稍后重试；也可以在仓库页面点 Code → Download ZIP 下载解压，但这样之后不能用 `git pull` 更新。
 
 ## 不清楚从哪一部分开始
 

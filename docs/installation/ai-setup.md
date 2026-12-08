@@ -4,19 +4,13 @@
 
 这份指南给能够读写本机文件、执行终端命令的 AI 编程助手使用。它负责检测、安装、配置与验证；你负责必要的系统授权、App 登录和验证码。普通聊天窗口只有在连接了这些能力后，才能操作你的电脑。
 
-## 先完成私有仓库授权
+## 下载源码
 
-按老师公布的申请方式提供学员身份和GitHub用户名，无需提供邮箱，核验通过后按安排获取访问。收到邀请时，先在GitHub登录同一个账号并接受；AI只能使用你本人已有的访问权限，不能绕过私有仓库限制。
-
-已配置Git凭据或SSH的电脑可以继续使用。若选择GitHub CLI认证路线，先安装官方`gh`，再由本人完成浏览器登录：
+仓库公开，直接 clone 即可，不需要 GitHub 账号或 Token：
 
 ```sh
-gh auth status
-gh auth login --web --hostname github.com
-gh auth setup-git --hostname github.com
+git clone https://github.com/yinsheng508-byte/xhs-selection-platform.git
 ```
-
-已登录正确账号时不需要重复login；setup-git会为该主机配置Git凭据助手，使用其他凭据管理方式时可沿现有配置。认证完成后才能clone私有仓库。不要把Token放进聊天、URL或提交的文件；具体见[GitHub CLI认证说明](https://cli.github.com/manual/gh_auth_login)。
 
 ## 可以直接复制的安装请求
 
@@ -28,8 +22,6 @@ https://github.com/yinsheng508-byte/xhs-selection-platform
 
 目标：【手机商品采集 / 千帆榜单 / 自建 Web 监控 / 使用现有 Web】。
 
-这是私有仓库。请先确认我本人已获授权并接受邀请，核对本机GitHub认证账号。
-如未授权，请明确提醒我联系老师；不要使用他人账号或要求我把Token发到聊天。
 请先读取 README.md、docs/installation/README.md、
 docs/installation/ai-setup.md，再自动选择 macos.md 或 windows.md。
 功能步骤按 docs/features/ 下对应手册执行。
